@@ -1,0 +1,47 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+  body.zoomable { overflow: auto; }
+  #out { display: flex; justify-content: center; padding: 4px 0; }
+  #out svg { height: auto; }
+  body:not(.zoomable) #out svg { max-width: 100%; }
+</style>
+<script src="mermaid.min.js"></script>
+</head>
+<body>
+<div id="out"></div>
+<script>
+(function () {
+  var out = document.getElementById('out');
+  function fail(message) { Bridge.failed(String(message && message.message ? message.message : message)); }
+  try {
+    var cfg = JSON.parse(Bridge.config());
+    if (cfg.zoomable) document.body.classList.add('zoomable');
+    mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: 'strict',
+      theme: 'base',
+      fontFamily: 'sans-serif',
+      themeVariables: cfg.theme,
+      flowchart: { useMaxWidth: !cfg.zoomable },
+      sequence: { useMaxWidth: !cfg.zoomable },
+      gantt: { useMaxWidth: !cfg.zoomable }
+    });
+    mermaid.render('diagram', Bridge.source()).then(function (result) {
+      out.innerHTML = result.svg;
+      var svg = out.querySelector('svg');
+      if (!svg) { fail('empty'); return; }
+      requestAnimationFrame(function () {
+        var box = svg.getBoundingClientRect();
+        Bridge.done(Math.ceil(box.height + 8), Math.ceil(box.width));
+      });
+    }).catch(fail);
+  } catch (e) { fail(e); }
+})();
+</script>
+</body>
+</html>

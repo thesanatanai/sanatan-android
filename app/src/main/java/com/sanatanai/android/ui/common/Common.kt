@@ -1,0 +1,78 @@
+package com.sanatanai.android.ui.common
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Build
+import android.widget.Toast
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.TextFieldColors
+import androidx.compose.material3.SegmentedButtonColors
+import androidx.compose.runtime.Composable
+import com.sanatanai.android.ui.theme.cardColor
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.sanatanai.android.BuildConfig
+import com.sanatanai.android.R
+
+@Composable
+fun Logo(size: Dp = 96.dp, modifier: Modifier = Modifier) {
+    Image(
+        painter = painterResource(R.drawable.logo),
+        contentDescription = null,
+        modifier = modifier.size(size),
+    )
+}
+
+/** Outlined fields: a quiet hairline that turns saffron on focus. */
+@Composable
+fun sanatanFieldColors(): TextFieldColors {
+    val colors = MaterialTheme.colorScheme
+    return OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = colors.primary,
+        unfocusedBorderColor = colors.outlineVariant,
+        focusedContainerColor = cardColor(),
+        unfocusedContainerColor = cardColor(),
+        focusedLabelColor = colors.primary,
+        cursorColor = colors.primary,
+    )
+}
+
+/** Segmented choices with a soft saffron tint for the selected option. */
+@ExperimentalMaterial3Api
+@Composable
+fun sanatanSegmentedColors(): SegmentedButtonColors {
+    val colors = MaterialTheme.colorScheme
+    return SegmentedButtonDefaults.colors(
+        activeContainerColor = colors.primary.copy(alpha = 0.12f),
+        activeContentColor = colors.primary,
+        activeBorderColor = colors.primary.copy(alpha = 0.5f),
+        inactiveContainerColor = Color.Transparent,
+        inactiveContentColor = colors.onSurfaceVariant,
+        inactiveBorderColor = colors.outlineVariant,
+    )
+}
+
+/** Copies [text]. Android 13 and newer confirm it themselves; on older versions a toast says [confirmation]. */
+fun Context.copyToClipboard(text: String, confirmation: String? = null) {
+    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    clipboard.setPrimaryClip(ClipData.newPlainText("Sanatan AI", text))
+    if (confirmation != null && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        Toast.makeText(this, confirmation, Toast.LENGTH_SHORT).show()
+    }
+}
+
+/** The website's legal pages. They exist in English and Hindi. */
+fun termsUrl(language: String): String =
+    BuildConfig.SITE_URL.trimEnd('/') + if (language == "hi") "/terms/hi" else "/terms"
+
+fun privacyUrl(language: String): String =
+    BuildConfig.SITE_URL.trimEnd('/') + if (language == "hi") "/privacy/hi" else "/privacy"

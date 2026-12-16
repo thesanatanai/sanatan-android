@@ -1,0 +1,189 @@
+
+name: Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version, e.g. 1.0.5 (leave empty for automatic version)"
+        required: false
+        type: string
+
+      prerelease:
+        description: Publish as a pre-release
+        required: true
+        type: choice
+        options: ["true", "false"]
+        default: "true"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare release version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          VERSION_CODE_OFFSET: ${{ vars.ANDROID_VERSION_CODE_OFFSET }}
+        run: |
+          set -euo pipefail
+
+          base="$(tr -d '[:space:]' < version.txt)"
+
+          [[ "$base" =~ ^[0-9]+\.[0-9]+$ ]] || {
+            echo "::error::version.txt must contain major.minor, e.g. 1.0"
+            exit 1
+          }
+
+          version="${INPUT_VERSION:-${base}.${GITHUB_RUN_NUMBER}}"
+
+          [[ "$version" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]] || {
+            echo "::error::Invalid version"
+            exit 1
+          }
+
+          prerelease=true
+
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            prerelease="$INPUT_PRERELEASE"
+          fi
+
+          offset="${VERSION_CODE_OFFSET:-0}"
+
+          [[ "$offset" =~ ^[0-9]+$ ]] || {
+            echo "::error::Invalid version code offset"
+            exit 1
+          }
+
+          code=$((GITHUB_RUN_NUMBER + 10#$offset))
+
+          (( code > 0 && code <= 2100000000 )) || {
+            echo "::error::Version code out of range"
+            exit 1
+          }
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=android-apk-v$version" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+      - name: Decode Android signing keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "$ANDROID_KEYSTORE_BASE64" ]]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 secret is missing"
+            exit 1
+          fi
+
+          echo "$ANDROID_KEYSTORE_BASE64" \
+            | base64 --decode \
+            > "$RUNNER_TEMP/sanatan-release.jks"
+
+          test -s "$RUNNER_TEMP/sanatan-release.jks"
+
+      - name: Display signing certificate fingerprints
+        env:
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          keytool -list -v \
+            -keystore "$RUNNER_TEMP/sanatan-release.jks" \
+            -alias "$KEY_ALIAS" \
+            -storepass "$STORE_PASSWORD" \
+            | grep -E "SHA1:|SHA256:"
+      - name: Build signed release APK
+        env:
+          SANATAN_API_URL: https://api.shivam.click
+          GOOGLE_WEB_CLIENT_ID: 73023901870-kpftpubi3f7rls5mgcr9malj9purp9l5.apps.googleusercontent.com
+          SANATAN_SITE_URL: https://sanatan.shivam.click
+
+          APP_VERSION_CODE: ${{ steps.version.outputs.code }}
+          APP_VERSION_NAME: ${{ steps.version.outputs.version }}
+
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/sanatan-release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+        run: |
+          set -euo pipefail
+
+          ./gradlew --no-daemon :app:assembleRelease
+
+      - name: Verify APK signature
+        run: |
+          set -euo pipefail
+
+          APK="app/build/outputs/apk/release/app-release.apk"
+
+          test -s "$APK"
+
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" \
+            -name apksigner -type f | sort -V | tail -n 1)"
+
+          test -n "$APKSIGNER"
+
+          "$APKSIGNER" verify --verbose "$APK"
+
+          echo "APK signature verification successful."
+
+      - name: Prepare release files
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+
+          mkdir -p release-files
+
+          cp app/build/outputs/apk/release/app-release.apk \
+            "release-files/sanatan-ai-$VERSION.apk"
+
+          (
+            cd release-files
+            sha256sum "sanatan-ai-$VERSION.apk" > SHA256SUMS.txt
+          )
+
+      - name: Publish APK release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Android APK v${{ steps.version.outputs.version }}
+          generate_release_notes: true
+          prerelease: ${{ steps.version.outputs.prerelease == 'true' }}
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          files: release-files/*
+
+      - name: Clean signing keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sanatan-release.jks"

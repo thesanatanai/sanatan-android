@@ -1,0 +1,53 @@
+package com.sanatanai.android.ui
+
+import com.sanatanai.android.data.ApiException
+import com.sanatanai.android.data.NetworkException
+
+/** A short message for the person, kept as a type so it can be shown in either language. */
+sealed interface Notice {
+    data object Offline : Notice
+    data object RateLimited : Notice
+    data object Generic : Notice
+    data object LoadChats : Notice
+    data object FileLimit : Notice
+    data object FileUnsupported : Notice
+    data object EnhanceEmpty : Notice
+    data object EnhanceFailed : Notice
+    data object VoiceUnavailable : Notice
+    data object InvalidEmail : Notice
+    data object InvalidOtp : Notice
+    data object SignInFailed : Notice
+    data object Saved : Notice
+    data object MemoryDeleted : Notice
+
+    /** A message written by the server (already safe to show). */
+    data class Server(val message: String) : Notice
+}
+
+fun Throwable.toNotice(): Notice = when (this) {
+    is NetworkException -> Notice.Offline
+    is ApiException -> when {
+        status == 429 -> Notice.RateLimited
+        message.isNotBlank() -> Notice.Server(message)
+        else -> Notice.Generic
+    }
+    else -> Notice.Generic
+}
+
+fun Notice.text(strings: Strings): String = when (this) {
+    Notice.Offline -> strings.errorOffline
+    Notice.RateLimited -> strings.errorRateLimited
+    Notice.Generic -> strings.errorGeneric
+    Notice.LoadChats -> strings.errorLoadChats
+    Notice.FileLimit -> strings.fileLimit
+    Notice.FileUnsupported -> strings.fileUnsupported
+    Notice.EnhanceEmpty -> strings.enhanceEmpty
+    Notice.EnhanceFailed -> strings.enhanceFailed
+    Notice.VoiceUnavailable -> strings.voiceUnavailable
+    Notice.InvalidEmail -> strings.errorInvalidEmail
+    Notice.InvalidOtp -> strings.errorInvalidOtp
+    Notice.SignInFailed -> strings.errorSignIn
+    Notice.Saved -> strings.saved
+    Notice.MemoryDeleted -> strings.memoryDeleted
+    is Notice.Server -> message
+}

@@ -1,0 +1,205 @@
+package com.sanatanai.android.ui.chat
+
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sanatanai.android.data.User
+import com.sanatanai.android.ui.LocalStrings
+import com.sanatanai.android.ui.Notice
+import com.sanatanai.android.ui.common.ThinkingDots
+import com.sanatanai.android.ui.text
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChatScreen(
+    vm: ChatViewModel,
+    user: User,
+    language: String,
+    onOpenSettings: () -> Unit,
+) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    val strings = LocalStrings.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val snackbar = remember { SnackbarHostState() }
+    var draft by rememberSaveable { mutableStateOf("") }
+
+    state.notice?.let { notice ->
+        LaunchedEffect(notice) {
+            snackbar.showSnackbar(notice.text(strings))
+            vm.noticeShown()
+        }
+    }
+
+    val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (result.resultCode == Activity.RESULT_OK && !spoken.isNullOrBlank()) {
+            draft = if (draft.isBlank()) spoken else draft.trimEnd() + " " + spoken
+        }
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) vm.addAttachments(uris)
+    }
+
+    fun startVoice() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (language == "hi") "hi-IN" else "en-IN")
+        try {
+            speech.launch(intent)
+        } catch (e: ActivityNotFoundException) {
+            vm.showNotice(Notice.VoiceUnavailable)
+        }
+    }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ChatDrawer(
+                state = state,
+                user = user,
+                onNewChat = {
+                    vm.newChat()
+                    scope.launch { drawerState.close() }
+                },
+                onOpenChat = {
+                    vm.openChat(it)
+                    scope.launch { drawerState.close() }
+                },
+                onRename = vm::renameChat,
+                onDelete = vm::deleteChat,
+                onOpenSettings = {
+                    scope.launch { drawerState.close() }
+                    onOpenSettings()
+                },
+            )
+        },
+    ) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        scrolledContainerColor = MaterialTheme.colorScheme.background,
+                    ),
+                    title = {
+                        Text(
+                            state.currentTitle?.takeIf { it.isNotBlank() } ?: strings.untitledChat,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                            Icon(Icons.Filled.Menu, contentDescription = strings.menu)
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = vm::newChat) {
+                            Icon(Icons.Filled.Add, contentDescription = strings.newChat)
+                        }
+                    },
+                )
+            },
+            snackbarHost = { SnackbarHost(snackbar) },
+        ) { padding ->
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .consumeWindowInsets(padding)
+                    .imePadding(),
+            ) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    when {
+                        state.loading -> CenteredSpinner()
+                        state.loadError != null -> LoadFailed(state.loadError!!.text(strings), onRetry = vm::loadChats)
+                        state.loadingMessages -> CenteredSpinner()
+                        state.messages.isEmpty() -> EmptyChat(
+                            name = user.name.trim().substringBefore(' ').ifBlank { strings.guestName },
+                            onPrompt = { vm.send(it) },
+                        )
+                        else -> MessageList(state.messages, onChatButton = { vm.send(it) })
+                    }
+                }
+                if (!state.loading && state.loadError == null) {
+                    Composer(
+                        draft = draft,
+                        onDraft = { draft = it },
+                        state = state,
+                        onSend = { if (vm.send(draft)) draft = "" },
+                        onStop = vm::stop,
+                        onAttach = { picker.launch(arrayOf("image/*", "application/pdf", "text/*")) },
+                        onVoice = ::startVoice,
+                        onEnhance = { vm.enhance(draft) { draft = it } },
+                        onDeepThink = vm::setDeepThink,
+                        onRemoveAttachment = vm::removeAttachment,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CenteredSpinner() {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ThinkingDots() }
+}
+
+@Composable
+private fun LoadFailed(message: String, onRetry: () -> Unit) {
+    val strings = LocalStrings.current
+    Column(
+        Modifier.fillMaxSize().padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = onRetry) { Text(strings.retry) }
+    }
+}
