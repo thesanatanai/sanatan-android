@@ -10,8 +10,9 @@
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.2-7F52FF?logo=kotlin&logoColor=white)
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)
 ![Languages](https://img.shields.io/badge/Languages-English%20%7C%20%E0%A4%B9%E0%A4%BF%E0%A4%A8%E0%A5%8D%E0%A4%A6%E0%A5%80-F97316)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-[Overview](#overview) · [Features](#features) · [Getting started](#getting-started) · [Configuration](#configuration) · [Releases](#releases) · [Architecture](#architecture) · [Design](#design)
+[Overview](#overview) · [Features](#features) · [Getting started](#getting-started) · [Configuration](#configuration) · [Automatic updates](#automatic-updates) · [Releases](#releases) · [Architecture](#architecture) · [Design](#design) · [License](#license)
 
 </div>
 
@@ -35,7 +36,8 @@ This is the native Android app for [Sanatan AI](https://github.com/thesanatanai/
 - **Chat** with streamed replies and a Stop button, *Deep Think*, prompt enhancement, voice input (the phone's speech recogniser, in English or Hindi) and up to three attachments of 4 MB each (images, PDF, text).
 - **Chat history** grouped by day, with rename and delete.
 - **Rich replies**: Markdown (headings, lists, tables, quotes, code with a copy button), **Mermaid diagrams** drawn on the device (tap one to zoom), and Sanatan AI's own blocks: shlokas (`<gita>`), canvases, timelines, badges, meters and tap-to-send follow-up buttons.
-- **Settings**: name, language (saved on your account), theme, AI memories, and sign out of this device or all devices.
+- **Settings**: name, language (saved on your account), theme, AI memories, update preferences, and sign out of this device or all devices.
+- **Automatic updates**: the app keeps itself on the latest stable GitHub release (see [Automatic updates](#automatic-updates)).
 
 **Not included yet:** LaTeX rendering (shown as plain text), full syntax colouring in code blocks, the Panchang calendar and Gita viewer pages of the website, and in-app account deletion (the API has no endpoint for it yet, see [Google Play](#google-play)).
 
@@ -55,7 +57,7 @@ A debug build talks to `http://10.0.2.2:8080` by default, which is an API runnin
 
 ### Tests
 
-The unit tests cover the parts that are easy to get subtly wrong: the Markdown and custom-tag parser (including half-written text while a reply is streaming), partial JSON, the SSE reader, history grouping, and the session rules (single-flight token refresh, `refresh_race` handling, and never signing out on a network error).
+The unit tests cover the parts that are easy to get subtly wrong: the Markdown and custom-tag parser (including half-written text while a reply is streaming), partial JSON, the SSE reader, history grouping, which GitHub releases the updater is willing to install and how versions are compared, and the session rules (single-flight token refresh, `refresh_race` handling, and never signing out on a network error).
 
 ### Checking it on a device
 
@@ -69,20 +71,44 @@ Run through this once on an emulator or phone before a release:
 6. Attach an image and a PDF; try a 5 MB file (refused) and a fourth file (refused).
 7. Hindi: switch language in Settings; every screen and the keyboard voice input follow it.
 8. Sign out on all devices, then sign in again: no previous chats or memories show.
+9. Updates (release build only): install an older release APK, publish a newer **stable** release, then reopen the app. An update dialog appears; *Update now* downloads it and Android asks to install. Settings > Updates > *Check for updates* says you are up to date afterwards.
 
 ## Configuration
 
-Three settings are baked into the app at build time. Pass them as `-P` flags, put them in `~/.gradle/gradle.properties`, or export them as environment variables.
+These settings are baked into the app at build time. Pass them as `-P` flags, put them in `~/.gradle/gradle.properties`, or export them as environment variables.
 
 | Setting | Needed | Meaning |
 | --- | --- | --- |
 | `SANATAN_API_URL` | release builds | Base URL of the Sanatan AI API, for example `https://api.example.com`. Debug builds default to `http://10.0.2.2:8080`. |
 | `GOOGLE_WEB_CLIENT_ID` | optional | The **web** OAuth client ID that your API checks Google tokens against (its `GOOGLE_CLIENT_ID`). Leave it empty to hide the Google button. |
 | `SANATAN_SITE_URL` | optional | Website used for the Terms and Privacy links. Defaults to `https://sanatan.shivam.click`. |
+| `SANATAN_UPDATE_REPO` | optional | The GitHub repository, as `owner/name`, whose latest stable release the app updates itself from. Defaults to `thesanatanai/sanatan-android`. Set it empty to build an app that never updates itself. |
 
 ### Google sign-in
 
 Besides the web client ID above, Google needs an **Android** OAuth client in the same Cloud project, with package name `com.sanatanai.android` and the SHA-1 fingerprint of the key that signs the build. Add one per key: your debug key (`./gradlew signingReport`), your upload key, and the Play App Signing key shown in the Play Console.
+
+## Automatic updates
+
+Release builds keep themselves up to date from this repository's GitHub Releases, without any store.
+
+**How it works**
+
+1. On launch (at most once every six hours) and whenever you tap *Settings > Updates > Check for updates*, the app asks GitHub for the repository's releases. **Only stable releases count**: drafts and pre-releases are ignored, and so is any tag that is not a version such as `android-apk-v1.0.57`.
+2. If a higher version exists, the app downloads it in the background (the default, only on an unmetered network such as Wi-Fi) or asks you first. A switch in Settings turns the background download off.
+3. The APK must match the SHA-256 that GitHub reports for it (or the one in `SHA256SUMS.txt`) and must be a package with this app's own id. Otherwise it is deleted and nothing is installed. The download link must also belong to this repository.
+4. The APK is handed to Android's package installer. Android only accepts an update that is signed with the **same key** as the installed app, so a swapped or foreign file can never replace it.
+
+**What to expect**
+
+- Android does not let an ordinary app install itself silently. The first time, you are asked to allow *Install unknown apps* for Sanatan AI, and Android shows its own install confirmation. On Android 12 and newer, later updates made through the app can go through without that confirmation. The app always asks before installing, so an update never interrupts a chat on its own.
+- The app compares version names, so a release has to carry a **higher** version than the installed one. Version codes already rise with every workflow run.
+- Debug builds never update themselves, because they are signed with a different key.
+- A forked repository updates from itself: the workflow passes `SANATAN_UPDATE_REPO=${{ github.repository }}` to the build.
+
+> **Publishing a release that users receive.** The *Android APK* workflow publishes a **pre-release** by default, and the updater ignores pre-releases. Run it with *Publish as a pre-release* set to **false** (or edit the release on GitHub and untick *Set as a pre-release*) to roll an update out.
+
+**Google Play.** Play does not allow an app to update itself outside Play. For a Play build, set `SANATAN_UPDATE_REPO` to an empty value (the updater then never runs) and also remove the `REQUEST_INSTALL_PACKAGES` permission from `app/src/main/AndroidManifest.xml`.
 
 ## Releases
 
@@ -134,7 +160,7 @@ Each release is tagged `android-apk-v<version>` and holds `sanatan-ai-<version>.
 
 `scripts/setup-github.sh <owner>/<repo>` can do the keystore and secrets part for you (it needs the `gh` CLI, `keytool` and `base64`).
 
-The API address, Google client ID and site URL are set in the **Build signed release APK** step of the workflow file itself. If you fork this project, edit those three values there. Also allow the workflow to create releases under *Settings > Actions > General > Workflow permissions > Read and write permissions*.
+The API address, Google client ID and site URL are set in the **Build signed release APK** step of the workflow file itself. If you fork this project, edit those three values there. The same step sets `SANATAN_UPDATE_REPO` to the repository that runs the workflow, so a fork's app updates from the fork. Tick *Publish as a pre-release* off to make a release reach users, see [Automatic updates](#automatic-updates). Also allow the workflow to create releases under *Settings > Actions > General > Workflow permissions > Read and write permissions*.
 
 **Versions.** The first two numbers come from `version.txt` (for example `1.0`); edit that file to start a new minor or major line. The last number is the workflow run number, which always rises. The Android version code, which Google Play requires to increase with every upload, is the run number too. If the app was already published with higher codes, set `ANDROID_VERSION_CODE_OFFSET` to a number that lifts the run number above them.
 
@@ -143,17 +169,18 @@ The API address, Google client ID and site URL are set in the **Build signed rel
 - Google Play requires apps that let people create an account to also let them **delete the account and its data from inside the app**, and to give a web page for it. The API does not offer an account-deletion endpoint yet, so add one first and then an entry in Settings.
 - The Data safety form should list: email address, name, chat messages and attached files (sent to the API and to Google's Gemini models), and the optional AI memories.
 - Losing the upload key means asking Play to reset it, so back it up.
+- Do not ship the in-app updater on Play: see [Automatic updates](#automatic-updates).
 
 ## Architecture
 
 ```
 app/src/main/java/com/sanatanai/android/
   core/    Markdown and custom-tag parser, partial JSON, SSE reader. Plain Kotlin, no Android classes.
-  data/    API client, session manager, encrypted token store, preferences.
-  ui/      Compose screens: welcome, sign-in, chat, settings, and the reply renderer.
+  data/    API client, session manager, encrypted token store, preferences, in-app updater.
+  ui/      Compose screens: welcome, sign-in, chat, settings, update dialog, and the reply renderer.
 ```
 
-Keeping `core/` free of Android classes is what lets the parsers be tested on the JVM without a device.
+Keeping `core/` free of Android classes is what lets the parsers, the version comparison and the release-feed reader be tested on the JVM without a device.
 
 ## Design
 
@@ -162,6 +189,8 @@ The interface is deliberately quiet: hairline borders, one radius scale, solid c
 - **Type**: [Manrope](https://fonts.google.com/specimen/Manrope) for the interface, and The Seasons for the wordmark, greetings, page titles, headings in replies and shlokas. Both are bundled in `res/font`. When the app language is Hindi, the same roles switch to Noto Sans Devanagari (interface) and Noto Serif Devanagari (display), because Manrope and The Seasons have no Devanagari. Shlokas always use Noto Serif Devanagari.
 - **Mermaid**: `assets/mermaid/` holds Mermaid 11.4.1 and a small page that draws one diagram. It runs in a WebView that cannot reach the network or other files. A diagram that fails to draw is shown as code instead.
 
-## Credits
+## License
 
-See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the licences of Mermaid and the bundled fonts.
+Released under the [MIT License](LICENSE). Copyright (c) 2026 Shivam Sharma.
+
+Bundled third-party components keep their own licences, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md): Mermaid and the Manrope and Noto fonts. Check the licence of The Seasons font before redistributing it.

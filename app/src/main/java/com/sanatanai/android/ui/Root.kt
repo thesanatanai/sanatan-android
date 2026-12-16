@@ -43,6 +43,7 @@ import com.sanatanai.android.ui.settings.SettingsViewModel
 import com.sanatanai.android.ui.signin.SignInScreen
 import com.sanatanai.android.ui.signin.SignInViewModel
 import com.sanatanai.android.ui.theme.SanatanTheme
+import com.sanatanai.android.ui.update.UpdatePrompt
 import com.sanatanai.android.ui.welcome.WelcomeScreen
 
 /** Picks the screen that matches where the person is: loading, welcome, sign-in or the app itself. */
@@ -79,6 +80,7 @@ fun SanatanRoot(container: AppContainer) {
                     }
                     is SessionState.SignedIn -> SignedInHost(container, current.user, language)
                 } }
+                UpdatePrompt(container.updater)
             }
         }
     }
@@ -100,7 +102,7 @@ private fun SignedInHost(container: AppContainer, user: User, language: String) 
                 initializer { SettingsViewModel(container.api, container.session, container.prefs) }
             },
         )
-        SettingsScreen(settings, container.prefs, user, onBack = { showSettings = false })
+        SettingsScreen(settings, container.prefs, container.updater, user, onBack = { showSettings = false })
     } else {
         ChatScreen(chat, user, language, onOpenSettings = { showSettings = true })
     }

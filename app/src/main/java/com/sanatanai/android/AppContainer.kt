@@ -8,6 +8,7 @@ import com.sanatanai.android.data.RemoteAuthApi
 import com.sanatanai.android.data.SanatanApi
 import com.sanatanai.android.data.SessionManager
 import com.sanatanai.android.data.TokenVault
+import com.sanatanai.android.data.UpdateManager
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,8 +37,20 @@ class AppContainer(context: Context) {
     val api = SanatanApi(http, session)
     val attachments = AttachmentReader(appContext.contentResolver)
 
+    // GitHub gets its own client so nothing meant for the Sanatan AI API (such as a login token) can ever reach it.
+    val updater = UpdateManager(
+        appContext,
+        prefs,
+        OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .build(),
+        scope,
+    )
+
     init {
         scope.launch { session.restore() }
+        updater.checkOnLaunch()
     }
 
     /** Runs again from the "can't reach Sanatan AI" screen. */

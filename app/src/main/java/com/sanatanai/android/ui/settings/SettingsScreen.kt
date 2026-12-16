@@ -32,6 +32,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,6 +54,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sanatanai.android.BuildConfig
 import com.sanatanai.android.data.Prefs
 import com.sanatanai.android.data.ThemeMode
+import com.sanatanai.android.data.UpdateManager
+import com.sanatanai.android.data.UpdateState
 import com.sanatanai.android.data.User
 import com.sanatanai.android.ui.LocalStrings
 import com.sanatanai.android.ui.chat.Initials
@@ -63,10 +66,11 @@ import com.sanatanai.android.ui.common.sanatanSegmentedColors
 import com.sanatanai.android.ui.common.termsUrl
 import com.sanatanai.android.ui.text
 import com.sanatanai.android.ui.theme.cardColor
+import com.sanatanai.android.ui.update.updateStatusText
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(vm: SettingsViewModel, prefs: Prefs, user: User, onBack: () -> Unit) {
+fun SettingsScreen(vm: SettingsViewModel, prefs: Prefs, updater: UpdateManager, user: User, onBack: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val language by prefs.language.collectAsStateWithLifecycle()
     val theme by prefs.theme.collectAsStateWithLifecycle()
@@ -218,6 +222,47 @@ fun SettingsScreen(vm: SettingsViewModel, prefs: Prefs, user: User, onBack: () -
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            if (updater.enabled) {
+                val update by updater.state.collectAsStateWithLifecycle()
+                val autoUpdate by prefs.autoUpdate.collectAsStateWithLifecycle()
+                Section(strings.updatesTitle) {
+                    updateStatusText(update, strings)?.let {
+                        Text(it, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    val busy = update is UpdateState.Checking ||
+                        update is UpdateState.Downloading ||
+                        update is UpdateState.Installing
+                    val (label, action) = when (val current = update) {
+                        is UpdateState.Available -> strings.updateNow to updater::update
+                        is UpdateState.Ready -> strings.updateInstall to updater::update
+                        is UpdateState.NeedsPermission -> strings.updateOpenSettings to updater::openInstallSettings
+                        is UpdateState.Failed ->
+                            if (current.release != null) strings.retry to updater::update
+                            else strings.checkForUpdates to updater::checkNow
+                        else -> strings.checkForUpdates to updater::checkNow
+                    }
+                    OutlinedButton(
+                        onClick = action,
+                        enabled = !busy,
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    ) { Text(label, style = MaterialTheme.typography.labelLarge) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(strings.updateAuto, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                strings.updateAutoHint,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(checked = autoUpdate, onCheckedChange = prefs::setAutoUpdate)
                     }
                 }
             }

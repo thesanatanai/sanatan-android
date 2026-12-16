@@ -18,6 +18,10 @@ fun quoted(value: String): String = "\"" + value.replace("\\", "\\\\").replace("
 val apiUrl = config("SANATAN_API_URL")
 val keystorePath = config("ANDROID_KEYSTORE_PATH")
 
+// The GitHub repository whose latest stable release the app updates itself from ("owner/name").
+// Leave it empty to build an app that never updates itself (for example one that is published on Google Play).
+val updateRepo = config("SANATAN_UPDATE_REPO", "thesanatanai/sanatan-android")
+
 android {
     namespace = "com.sanatanai.android"
     compileSdk = 36
@@ -31,6 +35,7 @@ android {
 
         buildConfigField("String", "SITE_URL", quoted(config("SANATAN_SITE_URL", "https://sanatan.shivam.click")))
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", quoted(config("GOOGLE_WEB_CLIENT_ID")))
+        buildConfigField("String", "UPDATE_REPO", quoted(updateRepo))
     }
 
     signingConfigs {
@@ -48,12 +53,15 @@ android {
         debug {
             // 10.0.2.2 is the host machine as seen from the Android emulator.
             buildConfigField("String", "API_URL", quoted(apiUrl.ifBlank { "http://10.0.2.2:8080" }))
+            // A debug build is signed with a different key, so Android would refuse a release APK over it.
+            buildConfigField("boolean", "UPDATES_ENABLED", "false")
         }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             buildConfigField("String", "API_URL", quoted(apiUrl))
+            buildConfigField("boolean", "UPDATES_ENABLED", updateRepo.isNotBlank().toString())
             if (keystorePath.isNotBlank()) signingConfig = signingConfigs.getByName("release")
         }
     }

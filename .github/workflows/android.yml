@@ -125,6 +125,8 @@ jobs:
           SANATAN_API_URL: https://api.shivam.click
           GOOGLE_WEB_CLIENT_ID: 73023901870-kpftpubi3f7rls5mgcr9malj9purp9l5.apps.googleusercontent.com
           SANATAN_SITE_URL: https://sanatan.shivam.click
+          # The app updates itself from the latest stable release of the repository that built it.
+          SANATAN_UPDATE_REPO: ${{ github.repository }}
 
           APP_VERSION_CODE: ${{ steps.version.outputs.code }}
           APP_VERSION_NAME: ${{ steps.version.outputs.version }}

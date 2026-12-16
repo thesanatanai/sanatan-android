@@ -18,12 +18,19 @@ class Prefs(context: Context) {
     )
     private val _termsAgreed = MutableStateFlow(prefs.getBoolean(TERMS, false))
     private val _deepThink = MutableStateFlow(prefs.getBoolean(DEEP_THINK, false))
+    private val _autoUpdate = MutableStateFlow(prefs.getBoolean(AUTO_UPDATE, true))
 
     /** "en" or "hi". */
     val language: StateFlow<String> = _language.asStateFlow()
     val theme: StateFlow<ThemeMode> = _theme.asStateFlow()
     val termsAgreed: StateFlow<Boolean> = _termsAgreed.asStateFlow()
     val deepThink: StateFlow<Boolean> = _deepThink.asStateFlow()
+
+    /** Whether a new stable release is downloaded in the background (on an unmetered network). On by default. */
+    val autoUpdate: StateFlow<Boolean> = _autoUpdate.asStateFlow()
+
+    /** When the app last asked GitHub for new releases, in epoch milliseconds. 0 means never. */
+    val lastUpdateCheck: Long get() = prefs.getLong(LAST_UPDATE_CHECK, 0L)
 
     fun setLanguage(value: String) {
         val clean = if (value == "hi") "hi" else "en"
@@ -46,6 +53,15 @@ class Prefs(context: Context) {
         _deepThink.value = value
     }
 
+    fun setAutoUpdate(value: Boolean) {
+        prefs.edit().putBoolean(AUTO_UPDATE, value).apply()
+        _autoUpdate.value = value
+    }
+
+    fun setLastUpdateCheck(epochMillis: Long) {
+        prefs.edit().putLong(LAST_UPDATE_CHECK, epochMillis).apply()
+    }
+
     private fun deviceLanguage() = if (Locale.getDefault().language == "hi") "hi" else "en"
 
     private companion object {
@@ -53,5 +69,7 @@ class Prefs(context: Context) {
         const val THEME = "theme"
         const val TERMS = "terms_agreed"
         const val DEEP_THINK = "deep_think"
+        const val AUTO_UPDATE = "auto_update"
+        const val LAST_UPDATE_CHECK = "last_update_check"
     }
 }
