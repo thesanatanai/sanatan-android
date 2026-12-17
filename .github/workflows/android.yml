@@ -16,6 +16,13 @@ on:
         options: ["true", "false"]
         default: "true"
 
+      build_aab:
+        description: Also build a signed Android App Bundle (.aab) for Google Play
+        required: true
+        type: choice
+        options: ["true", "false"]
+        default: "true"
+
 permissions:
   contents: write
 
@@ -158,7 +165,7 @@ jobs:
 
           echo "APK signature verification successful."
 
-      - name: Prepare release files
+      - name: Stage APK
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -166,12 +173,85 @@ jobs:
 
           mkdir -p release-files
 
+          # Copied now, before the bundle build below runs Gradle again.
           cp app/build/outputs/apk/release/app-release.apk \
             "release-files/sanatan-ai-$VERSION.apk"
 
+      # The bundle is for Google Play, so it is built separately with the in-app updater switched off
+      # (Play does not allow an app to update itself or to install other apps).
+      - name: Build signed release AAB
+        if: inputs.build_aab == 'true'
+        env:
+          SANATAN_API_URL: https://api.shivam.click
+          GOOGLE_WEB_CLIENT_ID: 73023901870-kpftpubi3f7rls5mgcr9malj9purp9l5.apps.googleusercontent.com
+          SANATAN_SITE_URL: https://sanatan.shivam.click
+          SANATAN_SELF_UPDATE: "false"
+
+          APP_VERSION_CODE: ${{ steps.version.outputs.code }}
+          APP_VERSION_NAME: ${{ steps.version.outputs.version }}
+
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/sanatan-release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+        run: |
+          set -euo pipefail
+
+          ./gradlew --no-daemon :app:bundleRelease
+
+      - name: Verify AAB signature and contents
+        if: inputs.build_aab == 'true'
+        run: |
+          set -euo pipefail
+
+          AAB="app/build/outputs/bundle/release/app-release.aab"
+
+          test -s "$AAB"
+
+          # An unsigned file also exits 0 with jarsigner, so read what it says.
+          report="$(jarsigner -verify "$AAB" 2>&1)" || {
+            echo "$report"
+            echo "::error::AAB signature verification failed"
+            exit 1
+          }
+          grep -q "^jar verified" <<< "$report" || {
+            echo "$report"
+            echo "::error::AAB is not signed"
+            exit 1
+          }
+
+          # The manifest inside a bundle is protobuf, but its strings are plain text. Written to a file first
+          # because a pipe into grep -q can close early and make pipefail report a false "not found".
+          manifest="$RUNNER_TEMP/aab-manifest.pb"
+          unzip -p "$AAB" base/manifest/AndroidManifest.xml > "$manifest"
+          test -s "$manifest" || {
+            echo "::error::Could not read the manifest inside the AAB"
+            exit 1
+          }
+          if grep -aq "REQUEST_INSTALL_PACKAGES" "$manifest"; then
+            echo "::error::The AAB still asks to install packages. Google Play does not allow the in-app updater."
+            exit 1
+          fi
+
+          echo "AAB signature verified, and it does not contain the in-app updater permissions."
+
+      - name: Prepare release files
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          BUILD_AAB: ${{ inputs.build_aab }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$BUILD_AAB" == "true" ]]; then
+            cp app/build/outputs/bundle/release/app-release.aab \
+              "release-files/sanatan-ai-$VERSION.aab"
+          fi
+
           (
             cd release-files
-            sha256sum "sanatan-ai-$VERSION.apk" > SHA256SUMS.txt
+            sha256sum sanatan-ai-* > SHA256SUMS.txt
+            cat SHA256SUMS.txt
           )
 
       - name: Publish APK release

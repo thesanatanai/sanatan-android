@@ -82,7 +82,8 @@ These settings are baked into the app at build time. Pass them as `-P` flags, pu
 | `SANATAN_API_URL` | release builds | Base URL of the Sanatan AI API, for example `https://api.example.com`. Debug builds default to `http://10.0.2.2:8080`. |
 | `GOOGLE_WEB_CLIENT_ID` | optional | The **web** OAuth client ID that your API checks Google tokens against (its `GOOGLE_CLIENT_ID`). Leave it empty to hide the Google button. |
 | `SANATAN_SITE_URL` | optional | Website used for the Terms and Privacy links. Defaults to `https://sanatan.shivam.click`. |
-| `SANATAN_UPDATE_REPO` | optional | The GitHub repository, as `owner/name`, whose latest stable release the app updates itself from. Defaults to `thesanatanai/sanatan-android`. Set it empty to build an app that never updates itself. |
+| `SANATAN_UPDATE_REPO` | optional | The GitHub repository, as `owner/name`, whose latest stable release the app updates itself from. Defaults to `thesanatanai/sanatan-android`. |
+| `SANATAN_SELF_UPDATE` | optional | `false` builds an app that never updates itself and does not ask for the right to install apps, as Google Play requires. Anything else, or unset, keeps the updater. |
 
 ### Google sign-in
 
@@ -108,7 +109,7 @@ Release builds keep themselves up to date from this repository's GitHub Releases
 
 > **Publishing a release that users receive.** The *Android APK* workflow publishes a **pre-release** by default, and the updater ignores pre-releases. Run it with *Publish as a pre-release* set to **false** (or edit the release on GitHub and untick *Set as a pre-release*) to roll an update out.
 
-**Google Play.** Play does not allow an app to update itself outside Play. For a Play build, set `SANATAN_UPDATE_REPO` to an empty value (the updater then never runs) and also remove the `REQUEST_INSTALL_PACKAGES` permission from `app/src/main/AndroidManifest.xml`.
+**Google Play.** Play does not allow an app to update itself outside Play. Build the Play bundle with `SANATAN_SELF_UPDATE=false`: the updater never runs, and the install permissions and the install receiver are removed from the manifest (`app/src/noSelfUpdate/AndroidManifest.xml`). The GitHub Actions workflow does this for the `.aab` it builds. The APK that is published for the updater always keeps it.
 
 ## Releases
 
@@ -131,7 +132,11 @@ export ANDROID_KEYSTORE_PASSWORD=...
 export ANDROID_KEY_ALIAS=upload
 export APP_VERSION_CODE=1 APP_VERSION_NAME=1.0.0
 
-./gradlew :app:assembleRelease :app:bundleRelease
+# APK to install or share directly (keeps the in-app updater)
+./gradlew :app:assembleRelease
+
+# Android App Bundle for Google Play (no in-app updater)
+SANATAN_SELF_UPDATE=false ./gradlew :app:bundleRelease
 ```
 
 | Output | Use |
@@ -140,13 +145,17 @@ export APP_VERSION_CODE=1 APP_VERSION_NAME=1.0.0
 | `app/build/outputs/bundle/release/app-release.aab` | upload to Google Play |
 | `app/build/outputs/mapping/release/mapping.txt` | upload with the AAB so crash reports can be read |
 
+Run them one after the other: both write to the same `build` folder, and the two builds differ (one has the updater, one does not), so copy the first output somewhere safe before running the second.
+
 A release build fails fast if `SANATAN_API_URL` is missing, and without `ANDROID_KEYSTORE_PATH` the release APK is unsigned and will not install.
 
 ### Publish from GitHub Actions
 
-The **Android APK** workflow (`.github/workflows/android.yml`) builds a signed release APK and publishes it as a GitHub Release. It is started by hand from **Actions > Android APK > Run workflow**, where you can type a version (empty means `<base>.<run number>`) and choose whether it is a pre-release.
+The **Android APK** workflow (`.github/workflows/android.yml`) builds a signed release APK, and by default a signed Android App Bundle (`.aab`) for Google Play too, and publishes them as a GitHub Release. It is started by hand from **Actions > Android APK > Run workflow**, where you can type a version (empty means `<base>.<run number>`), choose whether it is a pre-release, and choose whether to also build the `.aab`.
 
-Each release is tagged `android-apk-v<version>` and holds `sanatan-ai-<version>.apk` plus `SHA256SUMS.txt`, with release notes generated from the commits. The workflow checks the APK signature before publishing, and running a version that already exists replaces its files instead of failing.
+Each release is tagged `android-apk-v<version>` and holds `sanatan-ai-<version>.apk`, `sanatan-ai-<version>.aab` (unless switched off) and a `SHA256SUMS.txt` that covers both, with release notes generated from the commits. The workflow checks the APK and AAB signatures before publishing, and running a version that already exists replaces its files instead of failing (a `.aab` left over from an earlier run stays until you delete it from the release).
+
+The `.aab` is built in a second Gradle run with `SANATAN_SELF_UPDATE=false`, and the workflow fails if the finished bundle still asks for the install permission. Both files use the same version name and version code, and both are signed with the upload key from the secrets below. The in-app updater only looks at the `.apk`, so the `.aab` never reaches phones from GitHub.
 
 **One-time setup.** Create these under *Settings > Secrets and variables > Actions*:
 
@@ -169,7 +178,8 @@ The API address, Google client ID and site URL are set in the **Build signed rel
 - Google Play requires apps that let people create an account to also let them **delete the account and its data from inside the app**, and to give a web page for it. The API does not offer an account-deletion endpoint yet, so add one first and then an entry in Settings.
 - The Data safety form should list: email address, name, chat messages and attached files (sent to the API and to Google's Gemini models), and the optional AI memories.
 - Losing the upload key means asking Play to reset it, so back it up.
-- Do not ship the in-app updater on Play: see [Automatic updates](#automatic-updates).
+- Upload the `.aab` from the release (or from a local `SANATAN_SELF_UPDATE=false` build), not the `.apk`. The workflow's bundle has no in-app updater, see [Automatic updates](#automatic-updates).
+- Play re-signs the app with its own key, so a phone with the Play version cannot be updated by the GitHub `.apk` (and the other way round) without uninstalling first. Pick one channel per device.
 
 ## Architecture
 

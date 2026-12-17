@@ -19,8 +19,11 @@ val apiUrl = config("SANATAN_API_URL")
 val keystorePath = config("ANDROID_KEYSTORE_PATH")
 
 // The GitHub repository whose latest stable release the app updates itself from ("owner/name").
-// Leave it empty to build an app that never updates itself (for example one that is published on Google Play).
-val updateRepo = config("SANATAN_UPDATE_REPO", "thesanatanai/sanatan-android")
+// SANATAN_SELF_UPDATE=false builds an app that never updates itself and does not ask for the right to
+// install apps, which is what a build for Google Play needs. (A blank value cannot switch it off, because
+// config() treats blank as "not set".)
+val selfUpdate = !config("SANATAN_SELF_UPDATE", "true").equals("false", ignoreCase = true)
+val updateRepo = if (selfUpdate) config("SANATAN_UPDATE_REPO", "thesanatanai/sanatan-android") else ""
 
 android {
     namespace = "com.sanatanai.android"
@@ -64,6 +67,11 @@ android {
             buildConfigField("boolean", "UPDATES_ENABLED", updateRepo.isNotBlank().toString())
             if (keystorePath.isNotBlank()) signingConfig = signingConfigs.getByName("release")
         }
+    }
+
+    sourceSets {
+        // Without the updater, take back the install permissions that the main manifest declares for it.
+        if (!selfUpdate) getByName("release").manifest.srcFile("src/noSelfUpdate/AndroidManifest.xml")
     }
 
     buildFeatures {
