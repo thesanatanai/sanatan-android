@@ -81,6 +81,9 @@ data class Strings(
     val voiceUnavailable: String,
 
     val settingsTitle: String,
+    val calendarLabel: String,
+    val gitaLabel: String,
+    val noBrowser: String,
     val back: String,
     val nameLabel: String,
     val emailField: String,
@@ -205,6 +208,9 @@ val EnglishStrings = Strings(
     voiceUnavailable = "Voice input is not available on this device",
 
     settingsTitle = "Settings",
+    calendarLabel = "Sanatan Calendar",
+    gitaLabel = "Bhagavad Gita",
+    noBrowser = "No app found to open this link",
     back = "Back",
     nameLabel = "Name",
     emailField = "Email",
@@ -329,6 +335,9 @@ val HindiStrings = Strings(
     voiceUnavailable = "इस उपकरण पर वॉइस इनपुट उपलब्ध नहीं है",
 
     settingsTitle = "सेटिंग्स",
+    calendarLabel = "सनातन कैलेंडर",
+    gitaLabel = "भगवद्गीता",
+    noBrowser = "यह लिंक खोलने के लिए कोई ऐप नहीं मिला",
     back = "वापस",
     nameLabel = "नाम",
     emailField = "ईमेल",

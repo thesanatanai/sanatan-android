@@ -1,9 +1,12 @@
 package com.sanatanai.android.ui.chat
 
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,8 +18,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -41,6 +46,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -49,8 +56,11 @@ import com.sanatanai.android.core.historyGroup
 import com.sanatanai.android.data.ChatSummary
 import com.sanatanai.android.data.User
 import com.sanatanai.android.ui.LocalStrings
+import com.sanatanai.android.ui.common.CALENDAR_URL
+import com.sanatanai.android.ui.common.GITA_URL
 import com.sanatanai.android.ui.common.Logo
 import com.sanatanai.android.ui.common.Wordmark
+import com.sanatanai.android.ui.common.openInBrowser
 import com.sanatanai.android.ui.common.sanatanFieldColors
 
 @Composable
@@ -65,6 +75,10 @@ fun ChatDrawer(
 ) {
     val strings = LocalStrings.current
     val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    fun open(url: String) {
+        if (!context.openInBrowser(url)) Toast.makeText(context, strings.noBrowser, Toast.LENGTH_SHORT).show()
+    }
     var renaming by remember { mutableStateOf<ChatSummary?>(null) }
     var deleting by remember { mutableStateOf<ChatSummary?>(null) }
 
@@ -119,6 +133,14 @@ fun ChatDrawer(
             }
         }
 
+        HorizontalDivider(color = colors.outlineVariant)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            DrawerLinkButton(strings.calendarLabel, Icons.Outlined.CalendarMonth, Modifier.weight(1f)) { open(CALENDAR_URL) }
+            DrawerLinkButton(strings.gitaLabel, Icons.AutoMirrored.Outlined.MenuBook, Modifier.weight(1f)) { open(GITA_URL) }
+        }
         HorizontalDivider(color = colors.outlineVariant)
         Row(
             Modifier.fillMaxWidth().clickable(onClick = onOpenSettings).padding(horizontal = 20.dp, vertical = 14.dp),
@@ -181,6 +203,21 @@ fun ChatDrawer(
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text(strings.cancel) } },
         )
+    }
+}
+
+@Composable
+private fun DrawerLinkButton(label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.small,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+        modifier = modifier.heightIn(min = 44.dp),
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
