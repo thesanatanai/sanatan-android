@@ -175,7 +175,7 @@ private fun UserBubble(message: UiMessage) {
                         }
                     }
                     if (message.text.isNotEmpty()) {
-                        MarkdownView(message.text, streaming = false, onChatButton = {})
+                        Text(message.text, style = MaterialTheme.typography.bodyLarge)
                     }
                 }
             }
@@ -191,9 +191,7 @@ private fun ModelMessage(message: UiMessage, onChatButton: (String) -> Unit) {
         val shown = rememberStreamedText(message.text, message.streaming)
         val typing = message.streaming || shown.length < message.text.length
         if (shown.isNotEmpty()) {
-            SelectionContainer {
-                MarkdownView(shown, streaming = typing, onChatButton = onChatButton)
-            }
+            MarkdownView(shown, streaming = typing, onChatButton = onChatButton)
         }
         if (typing) ThinkingDots()
         message.error?.let {

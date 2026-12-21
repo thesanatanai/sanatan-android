@@ -1,0 +1,90 @@
+/* All the look of a reply lives here. Colours and sizes are set from the app's theme by message.js. */
+@font-face { font-family: Manrope; src: url(/font/manrope_regular); font-weight: 400; }
+@font-face { font-family: Manrope; src: url(/font/manrope_semibold); font-weight: 600; }
+@font-face { font-family: Manrope; src: url(/font/manrope_bold); font-weight: 700; }
+@font-face { font-family: Seasons; src: url(/font/the_seasons_regular); }
+@font-face { font-family: NotoSans; src: url(/font/noto_sans_devanagari_regular); font-weight: 400; }
+@font-face { font-family: NotoSans; src: url(/font/noto_sans_devanagari_bold); font-weight: 600 700; }
+@font-face { font-family: NotoSerif; src: url(/font/noto_serif_devanagari_regular); }
+:root { --ui: Manrope, NotoSans, sans-serif; --display: Seasons, NotoSerif, serif; }
+:root.deva { --ui: NotoSans, sans-serif; --display: NotoSerif, serif; }
+html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+body { color: var(--fg); font: var(--size)/1.6 var(--ui); overflow-wrap: anywhere; -webkit-tap-highlight-color: transparent; }
+#root { display: flow-root; }
+#root > div + div { margin-top: 12px; }
+#root > div > :first-child, li > :first-child, blockquote > :first-child, .body > :first-child { margin-top: 0; }
+#root > div > :last-child, li > :last-child, blockquote > :last-child, .body > :last-child { margin-bottom: 0; }
+p, ul, ol, blockquote, .card, .table, .timeline { margin: 12px 0; }
+h1, h2, h3, h4, h5, h6 { margin: 16px 0 8px; line-height: 1.3; }
+h1, h2 { font-family: var(--display); font-weight: 400; }
+h1 { font-size: 1.55em; } h2 { font-size: 1.35em; } h3 { font-size: 1.1em; } h4, h5, h6 { font-size: 1em; }
+p, h1, h2, h3, h4, h5, h6, td, th { white-space: pre-wrap; }
+p.flow { white-space: normal; line-height: 2.4; }
+a { color: var(--primary); }
+ul, ol { padding-left: 1.6em; } li { margin: 6px 0; } li::marker { color: var(--muted); }
+blockquote { border-left: 2px solid var(--primary); padding-left: 14px; margin-left: 0; margin-right: 0; }
+hr { border: 0; border-top: 1px solid var(--border); }
+:not(pre) > code { background: var(--variant); padding: 1px 5px; border-radius: 5px; font-size: .9em; }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+.head { display: flex; align-items: center; gap: 4px; padding: 0 6px 0 14px; background: var(--low); border-bottom: 1px solid var(--border); color: var(--muted); font-size: .8em; }
+.head span { flex: 1; padding: 8px 0; text-align: left; }
+button { font: inherit; cursor: pointer; background: none; color: inherit; }
+.tool { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; color: var(--muted); }
+.tool:active { background: var(--variant); }
+.tool::before, .chat-btn::after { content: ""; width: 17px; height: 17px; background: currentColor; -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat; }
+.copy { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 9h11v11H9zM5 15H4V4h11v1'/%3E%3C/svg%3E"); }
+.expand { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7'/%3E%3C/svg%3E"); }
+.tool.done { color: var(--success); --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 12l5 5L20 6'/%3E%3C/svg%3E"); }
+.chat-btn::after { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 17L17 7M8 7h9v9'/%3E%3C/svg%3E"); display: inline-block; width: 13px; height: 13px; margin-left: 7px; vertical-align: -1px; color: var(--primary); }
+.gita .tool { display: flex; margin: 8px auto 0; }
+.body { padding: 16px; }
+pre { margin: 0; padding: 14px; overflow-x: auto; font-size: 13px; line-height: 20px; }
+.table { overflow-x: auto; }
+table { border-collapse: collapse; background: var(--card); font-size: .9em; }
+th, td { border: 1px solid var(--border); padding: 10px 12px; min-width: 56px; max-width: 240px; }
+th { background: var(--low); }
+.math.display { display: block; overflow-x: auto; overflow-y: hidden; text-align: center; padding: 4px 0; }
+.math.display .katex-display { margin: .35em 0; }
+.katex-tag { position: static !important; display: inline-block; margin-left: 1.6em; }
+.canvas-area { padding: 12px; text-align: center; min-height: 60px; }
+.canvas-area svg { max-width: 100%; height: auto; }
+.failed { padding: 12px; }
+.note { color: var(--muted); font-size: .85em; }
+.chat-btn { border: 1px solid var(--primary); border-radius: 99px; padding: 7px 16px; font-size: .9em; font-weight: 600; line-height: 1.4; margin-right: 4px; text-align: left; transition: transform .12s, background .2s; }
+.chat-btn:active { transform: scale(.96); background: var(--variant); }
+.badge { display: inline-block; border: 1px solid; border-radius: 99px; padding: 2px 12px; font-size: .8em; line-height: 1.5; }
+.badge::before { content: "\25CF  "; }
+.badge.success { color: var(--success); } .badge.error { color: var(--error); } .badge.neutral { color: var(--primary); }
+.meter { display: inline-block; width: min(320px, 100%); line-height: 1.5; vertical-align: middle; }
+.track { display: block; height: 8px; border-radius: 99px; background: var(--track); overflow: hidden; }
+.track span { display: block; height: 100%; animation: fill .9s ease-out; }
+@keyframes fill { from { width: 0; } }
+.meter.good { color: var(--success); } .meter.warning { color: var(--warning); } .meter.bad { color: var(--error); }
+.meter .track span { background: currentColor; }
+.gita { text-align: center; padding: 24px 20px; background: linear-gradient(color-mix(in srgb, var(--primary) 8%, var(--card)), var(--card)); }
+.om { color: var(--primary); font-size: 2.2em; }
+.shloka { font-family: NotoSerif, serif; font-size: 1.3em; line-height: 1.8; white-space: pre-wrap; margin: 12px 0; }
+.gita hr { width: 40px; border-color: var(--primary); }
+.muted { color: var(--muted); }
+.time { color: var(--primary); font-weight: 600; font-size: .9em; }
+.title { font-weight: 600; }
+.step { position: relative; padding: 0 0 10px 32px; }
+.step::before { content: ""; position: absolute; left: 11px; top: 0; bottom: 0; width: 2px; background: var(--border); }
+.step:first-child::before { top: 22px; }
+.step:last-child::before { bottom: auto; height: 22px; }
+.step::after { content: ""; position: absolute; left: 7px; top: 17px; width: 10px; height: 10px; border-radius: 50%; background: var(--primary); }
+.step .card { margin: 0; padding: 14px; }
+/* highlight.js colours */
+:root { --kw: #a626a4; --ty: #8a5700; --num: #b45309; --bi: #0369a1; --fn: #2f5fd0; --var: #c2410c; --tag: #b91c1c; --str: #3f7d20; --com: #7a7f89; --meta: #6d4fc4; }
+:root.dark { --kw: #c678dd; --ty: #e5c07b; --num: #d19a66; --bi: #4db5e8; --fn: #61afef; --var: #e5906b; --tag: #e06c75; --str: #98c379; --com: #7f848e; --meta: #b59cf0; }
+.hljs-keyword, .hljs-selector-tag, .hljs-doctag { color: var(--kw); }
+.hljs-type, .hljs-title.class_, .hljs-selector-class { color: var(--ty); }
+.hljs-number, .hljs-literal, .hljs-attr, .hljs-attribute, .hljs-symbol, .hljs-bullet { color: var(--num); }
+.hljs-built_in { color: var(--bi); }
+.hljs-title, .hljs-section, .hljs-selector-id { color: var(--fn); }
+.hljs-variable, .hljs-template-variable, .hljs-params { color: var(--var); }
+.hljs-name, .hljs-property, .hljs-deletion { color: var(--tag); }
+.hljs-string, .hljs-regexp, .hljs-addition, .hljs-char { color: var(--str); }
+.hljs-comment, .hljs-quote { color: var(--com); font-style: italic; }
+.hljs-meta, .hljs-link { color: var(--meta); }
+.hljs-emphasis { font-style: italic; } .hljs-strong { font-weight: 700; }

@@ -7,3 +7,8 @@
 -keepclassmembers class com.sanatanai.android.ui.markdown.DiagramBridge {
     @android.webkit.JavascriptInterface <methods>;
 }
+
+# The chat page's bridge, for the same reason.
+-keepclassmembers class com.sanatanai.android.ui.markdown.ChatBridge {
+    @android.webkit.JavascriptInterface <methods>;
+}

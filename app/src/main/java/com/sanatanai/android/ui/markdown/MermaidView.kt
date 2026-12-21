@@ -4,14 +4,12 @@ import android.annotation.SuppressLint
 import android.graphics.Color as AndroidColor
 import android.os.Handler
 import android.os.Looper
-import android.util.LruCache
 import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,8 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -47,7 +43,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -55,8 +50,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.sanatanai.android.ui.LocalStrings
 import com.sanatanai.android.ui.common.ThinkingDots
-import com.sanatanai.android.ui.common.copyToClipboard
-import com.sanatanai.android.ui.theme.cardColor
 import com.sanatanai.android.ui.theme.isDarkColors
 import kotlinx.coroutines.delay
 import java.io.ByteArrayInputStream
@@ -64,71 +57,9 @@ import java.util.Locale
 
 private const val PAGE = "file:///android_asset/mermaid/diagram.html"
 
-/** Heights of diagrams already drawn, so a diagram scrolled back into view does not jump the list. */
-private val heights = LruCache<String, Int>(64)
-
-/**
- * A Mermaid diagram, drawn on-device by the bundled Mermaid library. Tap it for a full-screen view
- * that can be pinched and panned. If it cannot be drawn the code is shown instead.
- */
+/** A Mermaid diagram full screen, where it can be pinched and panned. */
 @Composable
-internal fun MermaidView(code: String) {
-    val strings = LocalStrings.current
-    val context = LocalContext.current
-    val colors = MaterialTheme.colorScheme
-    val available = remember { webViewAvailable() }
-    var failed by remember(code) { mutableStateOf(false) }
-    var expanded by remember(code) { mutableStateOf(false) }
-
-    if (!available || failed) {
-        CodeBlockView("mermaid", code, note = strings.diagramFailed)
-        return
-    }
-
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = cardColor(),
-        border = BorderStroke(1.dp, colors.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    strings.diagram,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = { context.copyToClipboard(code, strings.copied) }, modifier = Modifier.size(40.dp)) {
-                    Icon(Icons.Filled.ContentCopy, strings.copy, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
-                }
-                IconButton(onClick = { expanded = true }, modifier = Modifier.size(40.dp)) {
-                    Icon(Icons.Filled.OpenInFull, strings.expand, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
-                }
-            }
-            HorizontalDivider(color = colors.outlineVariant)
-            Box(Modifier.fillMaxWidth().padding(12.dp)) {
-                DiagramWebView(
-                    code = code,
-                    zoomable = false,
-                    onFailed = { failed = true },
-                    onTap = { expanded = true },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-    }
-
-    if (expanded) {
-        DiagramDialog(code, onDismiss = { expanded = false }, onFailed = { expanded = false; failed = true })
-    }
-}
-
-@Composable
-private fun DiagramDialog(code: String, onDismiss: () -> Unit, onFailed: () -> Unit) {
+internal fun DiagramDialog(code: String, onDismiss: () -> Unit, onFailed: () -> Unit) {
     val strings = LocalStrings.current
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -173,7 +104,7 @@ private fun DiagramWebView(
     val cacheKey = remember(code, config) { "${code.hashCode()}:${config.hashCode()}" }
     val failedNow by rememberUpdatedState(onFailed)
 
-    var contentHeight by remember(cacheKey) { mutableStateOf(heights.get(cacheKey) ?: DEFAULT_HEIGHT) }
+    var contentHeight by remember(cacheKey) { mutableStateOf(DEFAULT_HEIGHT) }
     var ready by remember(cacheKey) { mutableStateOf(false) }
 
     // A WebView that never answers (broken or disabled system component) must not leave a blank box.
@@ -211,7 +142,6 @@ private fun DiagramWebView(
                                 diagram = code,
                                 settings = config,
                                 onSize = { height, _ ->
-                                    heights.put(cacheKey, height)
                                     contentHeight = height
                                     ready = true
                                 },
