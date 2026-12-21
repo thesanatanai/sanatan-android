@@ -1,0 +1,63 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="katex.min.css">
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+  /* The app sets the colour and size to match the chat text; the page only draws and measures. */
+  #wrap { text-align: center; padding: 2px 0; }
+  #out { display: inline-block; white-space: nowrap; color: var(--fg, #000); font-size: var(--size, 18px); }
+  #out .katex-display { margin: 0.35em 0; }
+  #out .katex { font-size: 1.1em; }
+  /* KaTeX pins equation numbers to the right edge of a full-width block, which here is the formula's own width. */
+  #out .katex-tag { position: static !important; display: inline-block; margin-left: 1.6em; }
+</style>
+<script src="katex.min.js"></script>
+</head>
+<body>
+<div id="wrap"><div id="out"></div></div>
+<script>
+(function () {
+  var out = document.getElementById('out');
+  function fail(error) { Bridge.failed(String(error && error.message ? error.message : error)); }
+  try {
+    var cfg = JSON.parse(Bridge.config());
+    var root = document.documentElement.style;
+    root.setProperty('--fg', cfg.color);
+    root.setProperty('--size', cfg.size + 'px');
+
+    // KaTeX has no multline or eqnarray; gather and align are the closest.
+    var source = Bridge.source().replace(/\\(begin|end)\{(multline|eqnarray)(\*?)\}/g, function (all, edge, env, star) {
+      return '\\' + edge + '{' + (env === 'multline' ? 'gather' : 'align') + star + '}';
+    });
+
+    katex.render(source, out, {
+      displayMode: true,
+      throwOnError: true,
+      strict: 'ignore',
+      trust: false,
+      output: 'html',
+      maxExpand: 1000
+    });
+
+    // Report the formula's own width and height. The app sizes the view to them, and scrolls sideways when the
+    // formula is wider than the screen. Fonts load lazily, so measure again when they arrive.
+    var last = '';
+    function report() {
+      var box = out.getBoundingClientRect();
+      var key = Math.ceil(box.height) + 'x' + Math.ceil(box.width);
+      if (key === last) return;
+      last = key;
+      Bridge.done(Math.ceil(box.height + 4), Math.ceil(box.width));
+    }
+    if (window.ResizeObserver) new ResizeObserver(report).observe(out);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { requestAnimationFrame(report); });
+    requestAnimationFrame(report);
+    setTimeout(report, 1500);
+  } catch (e) { fail(e); }
+})();
+</script>
+</body>
+</html>

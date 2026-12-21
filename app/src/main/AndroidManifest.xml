@@ -30,10 +30,28 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!--
+                Links to the chat page of the Sanatan AI site (https://sanatan.shivam.click/app) open this app.
+                android:autoVerify makes Android check https://sanatan.shivam.click/.well-known/assetlinks.json,
+                so the app opens straight away with no chooser. Only /app is listed: the app has no screen for the
+                landing page, sign-in page or legal pages, so those must stay in the browser (the app also opens
+                the terms and privacy pages in the browser, which would otherwise reopen the app).
+            -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="sanatan.shivam.click" />
+                <data android:path="/app" />
+                <data android:pathPrefix="/app/" />
             </intent-filter>
         </activity>
 

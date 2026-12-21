@@ -12,6 +12,9 @@ sealed interface Inline {
     data class Code(val code: String) : Inline
     data class Link(val children: List<Inline>, val url: String) : Inline
 
+    /** A formula inside a line of text: `$x^2$` or `\(x^2\)`. [latex] is the source without its delimiters. */
+    data class Math(val latex: String) : Inline
+
     /** `<chat-btn>`: a follow-up the reader can tap to send as their next message. */
     data class ChatButton(val text: String) : Inline
 
@@ -29,7 +32,12 @@ sealed interface Block {
     data class Heading(val level: Int, val inlines: List<Inline>) : Block
     data class Paragraph(val inlines: List<Inline>) : Block
     data class CodeBlock(val language: String, val code: String) : Block
-    data class MathBlock(val latex: String) : Block
+
+    /**
+     * A display formula: `$$ ... $$`, `\[ ... \]` or a bare `\begin{align} ... \end{align}`. [complete] is false
+     * while the closing delimiter is still being streamed, or when it never came.
+     */
+    data class MathBlock(val latex: String, val complete: Boolean = true) : Block
 
     /** A ```mermaid fence. [complete] is false while the closing fence is still being streamed. */
     data class MermaidBlock(val code: String, val complete: Boolean) : Block
@@ -56,6 +64,7 @@ fun List<Inline>.plainText(): String = joinToString("") { node ->
         is Inline.Strike -> node.children.plainText()
         is Inline.Code -> node.code
         is Inline.Link -> node.children.plainText()
+        is Inline.Math -> node.latex
         is Inline.ChatButton -> node.text
         is Inline.Badge -> node.text
         is Inline.Meter -> ""

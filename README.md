@@ -35,11 +35,13 @@ This is the native Android app for [Sanatan AI](https://github.com/thesanatanai/
 - **Sign in** with an email code (OTP) or with Google. Sessions are renewed with the API's rotating refresh token. The refresh token is stored encrypted with a key held in the Android Keystore, and the access token lives only in memory.
 - **Chat** with streamed replies and a Stop button, *Deep Think*, prompt enhancement, voice input (the phone's speech recogniser, in English or Hindi) and up to three attachments of 4 MB each (images, PDF, text).
 - **Chat history** grouped by day, with rename and delete.
-- **Rich replies**: Markdown (headings, lists, tables, quotes, code with a copy button), **Mermaid diagrams** drawn on the device (tap one to zoom), and Sanatan AI's own blocks: shlokas (`<gita>`), canvases, timelines, badges, meters and tap-to-send follow-up buttons.
+- **Rich replies**: Markdown (headings, lists, tables, quotes, code with a copy button), **Mermaid diagrams** drawn on the device (tap one to zoom), **maths** (inline and display), code with **syntax colouring**, and Sanatan AI's own blocks: shlokas (`<gita>`), canvases, timelines, badges, meters and tap-to-send follow-up buttons.
 - **Settings**: name, language (saved on your account), theme, AI memories, update preferences, and sign out of this device or all devices.
+- **Calendar and Gita**: two buttons at the bottom of the chat drawer open [Sanatan Calendar](https://calendar.shivam.click) and the [Bhagavad Gita viewer](https://shivamsharma999.github.io/gita) in the browser.
+- **Opens site links**: links to the chat page, `https://sanatan.shivam.click/app`, open this app, see [Opening site links](#opening-site-links).
 - **Automatic updates**: the app keeps itself on the latest stable GitHub release (see [Automatic updates](#automatic-updates)).
 
-**Not included yet:** LaTeX rendering (shown as plain text), full syntax colouring in code blocks, the Panchang calendar and Gita viewer pages of the website, and in-app account deletion (the API has no endpoint for it yet, see [Google Play](#google-play)).
+**Not included yet:** the Panchang calendar and Gita viewer as native screens (they open in the browser), and in-app account deletion (the API has no endpoint for it yet, see [Google Play](#google-play)).
 
 ## Getting started
 
@@ -72,6 +74,16 @@ Run through this once on an emulator or phone before a release:
 7. Hindi: switch language in Settings; every screen and the keyboard voice input follow it.
 8. Sign out on all devices, then sign in again: no previous chats or memories show.
 9. Updates (release build only): install an older release APK, publish a newer **stable** release, then reopen the app. An update dialog appears; *Update now* downloads it and Android asks to install. Settings > Updates > *Check for updates* says you are up to date afterwards.
+
+## Opening site links
+
+`MainActivity` has an `autoVerify` intent filter for `https://sanatan.shivam.click`, limited to the chat page (`/app`). The landing, sign-in, terms and privacy pages are left out on purpose: the app has no screen for them, and it opens the terms and privacy pages in the browser, so they would otherwise open the app again.
+
+For Android to open these links without asking, the site must serve `/.well-known/assetlinks.json` naming this package and the SHA-256 fingerprint of the key the app is signed with. The website does this from its `ANDROID_CERT_SHA256` environment variable (the release key's fingerprint is built in as a default; comma-separated, add the Play App Signing key if the app is on Google Play). Get the fingerprint with `keytool -list -v -keystore <your keystore>`.
+
+Check it on a phone with `adb shell pm get-app-links com.sanatanai.android` (the domain should say `verified`) and `adb shell am start -a android.intent.action.VIEW -d https://sanatan.shivam.click/app`.
+
+The website's *Open in app* button does not depend on this verification: it names the package directly.
 
 ## Configuration
 
@@ -199,8 +211,11 @@ The interface is deliberately quiet: hairline borders, one radius scale, solid c
 - **Type**: [Manrope](https://fonts.google.com/specimen/Manrope) for the interface, and The Seasons for the wordmark, greetings, page titles, headings in replies and shlokas. Both are bundled in `res/font`. When the app language is Hindi, the same roles switch to Noto Sans Devanagari (interface) and Noto Serif Devanagari (display), because Manrope and The Seasons have no Devanagari. Shlokas always use Noto Serif Devanagari.
 - **Mermaid**: `assets/mermaid/` holds Mermaid 11.4.1 and a small page that draws one diagram. It runs in a WebView that cannot reach the network or other files. A diagram that fails to draw is shown as code instead.
 
+- **Maths**: `$...$` and `\(...\)` are inline; `$$...$$`, `\[...\]` and bare `\begin{align}`-style environments are display formulas. A `$` is only a delimiter when it cannot be a price (`$5 and $10` stays text); `\$` is a literal dollar. Display formulas are drawn by KaTeX 0.19.1 (the version the website uses), bundled in `assets/katex/` and run in a WebView that cannot reach the network or other files. They scroll sideways when wide, tap one to copy its LaTeX, and one that cannot be drawn is shown as LaTeX. Inline formulas are not drawn by a WebView (that would not sit in a line of text): `core/MathText.kt` turns the LaTeX into styled text (italic variables, super and subscripts, Greek letters, operators, simple fractions and roots). Constructs it cannot do faithfully (matrices, `\begin` environments, `\overset`, unknown macros) are shown as code in the line, not half converted.
+- **Syntax colouring**: `core/SyntaxHighlighter.kt` is a small regex lexer; `core/Grammars.kt` has grammars for Kotlin, Java, Scala, Groovy, Swift, Dart, Go, Rust, C, C++, C#, PHP, JavaScript, TypeScript, Python, Ruby, Lua, R, Bash, PowerShell, SQL, JSON, YAML, TOML/INI, HTML (with embedded JavaScript and CSS), XML, CSS, SCSS/Less, Markdown, diff, Dockerfile, Makefile and LaTeX, plus a generic grammar for any other language name. Plain-text fences (`text`, `output`, `log`, ...) are not coloured. It copes with half-written code while a reply streams, and any failure falls back to plain code. Colours are in `ui/theme/CodeColors.kt`, with one palette for light and one for dark. To add a language, add a `Grammar` and an `Entry` with its aliases.
+
 ## License
 
 Released under the [MIT License](LICENSE). Copyright (c) 2026 Shivam Sharma.
 
-Bundled third-party components keep their own licences, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md): Mermaid and the Manrope and Noto fonts. Check the licence of The Seasons font before redistributing it.
+Bundled third-party components keep their own licences, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md): Mermaid, KaTeX and the Manrope and Noto fonts. Check the licence of The Seasons font before redistributing it.

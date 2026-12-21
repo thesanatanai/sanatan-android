@@ -1,8 +1,11 @@
 package com.sanatanai.android.ui.common
 
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.Image
@@ -76,3 +79,19 @@ fun termsUrl(language: String): String =
 
 fun privacyUrl(language: String): String =
     BuildConfig.SITE_URL.trimEnd('/') + if (language == "hi") "/privacy/hi" else "/privacy"
+
+/** The website's Panchang calendar and Bhagavad Gita viewer, the same pages the web app links to. */
+const val CALENDAR_URL = "https://calendar.shivam.click"
+const val GITA_URL = "https://shivamsharma999.github.io/gita"
+
+/**
+ * Opens [url] in the browser. Returns false when the phone has nothing that can open it.
+ * These addresses are not on `sanatan.shivam.click`, so they can never come back to this app.
+ */
+fun Context.openInBrowser(url: String): Boolean =
+    try {
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    } catch (e: ActivityNotFoundException) {
+        false
+    }
