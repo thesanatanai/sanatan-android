@@ -26,7 +26,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -37,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,13 +55,16 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.sanatanai.android.core.BadgeKind
 import com.sanatanai.android.core.Block
@@ -70,8 +73,11 @@ import com.sanatanai.android.core.Gita
 import com.sanatanai.android.core.Inline
 import com.sanatanai.android.core.InlineParser
 import com.sanatanai.android.core.Markdown
+import com.sanatanai.android.core.MathRun
+import com.sanatanai.android.core.MathText
 import com.sanatanai.android.core.MeterLevel
 import com.sanatanai.android.core.MeterSpec
+import com.sanatanai.android.core.SyntaxHighlighter
 import com.sanatanai.android.core.TimelineItem
 import com.sanatanai.android.core.fraction
 import com.sanatanai.android.core.level
@@ -79,10 +85,14 @@ import com.sanatanai.android.core.plainText
 import com.sanatanai.android.ui.LocalStrings
 import com.sanatanai.android.ui.common.copyToClipboard
 import com.sanatanai.android.ui.common.hairline
+import com.sanatanai.android.ui.theme.CodePalette
 import com.sanatanai.android.ui.theme.NotoSerifDevanagari
 import com.sanatanai.android.ui.theme.cardColor
+import com.sanatanai.android.ui.theme.rememberCodePalette
 import com.sanatanai.android.ui.theme.successColor
 import com.sanatanai.android.ui.theme.warningColor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Draws a reply. [streaming] makes half-written Markdown look right while the text is still
@@ -126,7 +136,9 @@ private fun BlockView(block: Block, onChatButton: (String) -> Unit) {
         is Block.CodeBlock -> CodeBlockView(block.language, block.code)
         is Block.MermaidBlock ->
             if (block.complete) MermaidView(block.code) else CodeBlockView("mermaid", block.code)
-        is Block.MathBlock -> CodeBlockView("math", block.latex)
+        // A formula still being written (no closing `$$` yet) is shown as source until it is complete.
+        is Block.MathBlock ->
+            if (block.complete) MathBlockView(block.latex) else CodeBlockView("latex", block.latex)
         is Block.Quote -> QuoteView(block.blocks, onChatButton)
         is Block.ListBlock -> ListView(block, onChatButton)
         is Block.Table -> TableView(block)
@@ -162,6 +174,7 @@ private fun AnnotatedString.Builder.appendInlines(nodes: List<Inline>, style: In
             is Inline.Code -> withStyle(
                 SpanStyle(fontFamily = FontFamily.Monospace, background = style.codeBackground, fontSize = 14.sp),
             ) { append(node.code) }
+            is Inline.Math -> appendMath(node.latex, style)
             is Inline.Link -> withLink(
                 LinkAnnotation.Url(
                     node.url,
@@ -175,6 +188,35 @@ private fun AnnotatedString.Builder.appendInlines(nodes: List<Inline>, style: In
         }
     }
 }
+
+/**
+ * Inline maths as styled text. [MathText] covers what turns up in running text (Greek letters, scripts,
+ * fractions, roots, operators); anything else comes back null and is shown as its LaTeX source in code style
+ * rather than half-converted.
+ */
+private fun AnnotatedString.Builder.appendMath(latex: String, style: InlineStyle) {
+    val runs = MathText.render(latex)
+    if (runs == null) {
+        withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = style.codeBackground, fontSize = 14.sp)) {
+            append(latex.trim())
+        }
+        return
+    }
+    for (run in runs) {
+        if (run.text.isEmpty()) continue
+        withStyle(run.toSpanStyle()) { append(run.text) }
+    }
+}
+
+private fun MathRun.toSpanStyle(): SpanStyle = SpanStyle(
+    fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal,
+    fontWeight = if (bold) FontWeight.Bold else null,
+    fontFamily = if (mono) FontFamily.Monospace else null,
+    fontSize = if (scale == 1f) TextUnit.Unspecified else scale.em,
+    // BaselineShift is a fraction of the span's own ascent (about 0.9 of its, already scaled, font size),
+    // while `raise` is in em of the surrounding text.
+    baselineShift = if (raise == 0f) null else BaselineShift(raise / (0.9f * scale)),
+)
 
 private sealed interface Segment {
     class Words(val inlines: List<Inline>) : Segment
@@ -314,7 +356,7 @@ internal fun CodeBlockView(language: String, code: String, note: String? = null)
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    language.ifBlank { "code" },
+                    remember(language) { SyntaxHighlighter.displayName(language) },
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
@@ -339,7 +381,7 @@ internal fun CodeBlockView(language: String, code: String, note: String? = null)
             }
             Box(Modifier.horizontalScroll(rememberScrollState()).padding(14.dp)) {
                 Text(
-                    remember(code, colors) { highlight(code, colors) },
+                    rememberHighlighted(code, language),
                     fontFamily = FontFamily.Monospace,
                     fontSize = 13.sp,
                     lineHeight = 20.sp,
@@ -570,20 +612,32 @@ private fun TimelineView(items: List<TimelineItem>) {
     }
 }
 
-private val TOKEN = Regex(
-    """(//[^\n]*|/\*[\s\S]*?\*/|(?m:^\s*#[^\n]*))|("[^"\\\n]*(?:\\.[^"\\\n]*)*"|'[^'\\\n]*(?:\\.[^'\\\n]*)*')|\b(\d+(?:\.\d+)?)\b|""" +
-        """\b(fun|val|var|class|def|return|if|else|for|while|import|from|const|let|function|public|private|static|void|new|true|false|null|None|async|await)\b""",
-)
+/** Code up to this long is coloured while composing; longer code is coloured off the main thread. */
+private const val SYNC_HIGHLIGHT_LIMIT = 4_000
 
-private fun highlight(code: String, colors: ColorScheme): AnnotatedString = buildAnnotatedString {
-    append(code)
-    TOKEN.findAll(code).forEach { match ->
-        val color = when {
-            match.groups[1] != null -> colors.outline
-            match.groups[2] != null -> colors.tertiary
-            match.groups[3] != null -> colors.secondary
-            else -> colors.primary
-        }
-        addStyle(SpanStyle(color = color), match.range.first, match.range.last + 1)
+/**
+ * [code] with syntax colours. Short code (nearly all of it) is coloured right away, so a block never flashes
+ * plain. Long code shows plain text first and is coloured on a background thread. While a reply streams, the
+ * block's code changes with every chunk, so a result for older code is dropped instead of shown.
+ */
+@Composable
+private fun rememberHighlighted(code: String, language: String): AnnotatedString {
+    val palette = rememberCodePalette()
+    if (code.length <= SYNC_HIGHLIGHT_LIMIT) {
+        return remember(code, language, palette) { highlighted(code, language, palette) }
+    }
+    val result by produceState(AnnotatedString(code), code, language, palette) {
+        value = AnnotatedString(code)
+        value = withContext(Dispatchers.Default) { highlighted(code, language, palette) }
+    }
+    return if (result.text == code) result else AnnotatedString(code)
+}
+
+private fun highlighted(code: String, language: String, palette: CodePalette): AnnotatedString {
+    val tokens = SyntaxHighlighter.highlight(code, language)
+    if (tokens.isEmpty()) return AnnotatedString(code)
+    return buildAnnotatedString {
+        append(code)
+        for (token in tokens) addStyle(palette.style(token.type), token.start, token.end)
     }
 }

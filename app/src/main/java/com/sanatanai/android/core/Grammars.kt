@@ -736,6 +736,8 @@ internal object Grammars {
         Entry("LaTeX", LATEX, "latex", "tex", "math"),
         // Output and prose are not code: nothing to colour.
         Entry("Text", null, "text", "txt", "plain", "plaintext", "output", "log", "none", "csv"),
+        // A diagram that could not be drawn (half-written, or the source has an error) is shown as it came.
+        Entry("Mermaid", null, "mermaid"),
     )
 
     private val byAlias: Map<String, Entry> = entries.flatMap { e -> e.aliases.map { it to e } }.toMap()

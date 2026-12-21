@@ -51,6 +51,9 @@ class SyntaxHighlighterTest {
         assertTrue(tokens("if x then 1", "text").isEmpty())
         assertTrue(tokens("Output: 42", "output").isEmpty())
         assertFalse(SyntaxHighlighter.isHighlighted("plaintext"))
+        // A diagram that failed to draw is shown as it came, not coloured by the generic grammar.
+        assertTrue(tokens("graph TD\n  A --> B", "mermaid").isEmpty())
+        assertEquals("Mermaid", SyntaxHighlighter.displayName("mermaid"))
         assertTrue(tokens("   ", "kotlin").isEmpty())
     }
 

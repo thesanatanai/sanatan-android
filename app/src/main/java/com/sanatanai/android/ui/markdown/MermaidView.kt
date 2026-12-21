@@ -210,7 +210,7 @@ private fun DiagramWebView(
                             DiagramBridge(
                                 diagram = code,
                                 settings = config,
-                                onSize = { height ->
+                                onSize = { height, _ ->
                                     heights.put(cacheKey, height)
                                     contentHeight = height
                                     ready = true
@@ -243,13 +243,17 @@ private fun DiagramWebView(
 
 private const val DEFAULT_HEIGHT = 160
 
-private fun webViewAvailable(): Boolean = runCatching { WebView.getCurrentWebViewPackage() != null }.getOrDefault(false)
+internal fun webViewAvailable(): Boolean = runCatching { WebView.getCurrentWebViewPackage() != null }.getOrDefault(false)
 
-/** What the page reads through the bridge: the diagram, and colours taken from the app's theme. */
-private class DiagramBridge(
+/**
+ * What a page reads through the bridge: the diagram (or formula), and colours taken from the app's theme.
+ * Both the Mermaid page and the KaTeX page (see MathView.kt) use it. [onSize] gets the height and width of the
+ * drawing in CSS pixels, which are dp; it can be called again if the size changes, for example once fonts load.
+ */
+internal class DiagramBridge(
     private val diagram: String,
     private val settings: String,
-    private val onSize: (Int) -> Unit,
+    private val onSize: (height: Int, width: Int) -> Unit,
     private val onFailure: () -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
@@ -262,7 +266,7 @@ private class DiagramBridge(
 
     @JavascriptInterface
     fun done(height: Int, width: Int) {
-        main.post { onSize(height) }
+        main.post { onSize(height, width) }
     }
 
     @JavascriptInterface
@@ -272,7 +276,7 @@ private class DiagramBridge(
 }
 
 /** Keeps the page on its own bundled files: links go nowhere and nothing outside the assets loads. */
-private class LocalOnlyClient : WebViewClient() {
+internal class LocalOnlyClient : WebViewClient() {
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
 
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
