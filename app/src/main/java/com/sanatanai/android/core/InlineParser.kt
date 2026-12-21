@@ -42,6 +42,15 @@ internal class InlineParser(private val autoClose: Boolean) {
         var i = 0
         while (i < s.length) {
             val c = s[i]
+            if (c == '\\' && i + 1 < s.length && (s[i + 1] == '(' || s[i + 1] == '[')) {
+                val math = bracketMath(s, i)
+                if (math != null) {
+                    flush()
+                    out += math.node
+                    i = math.end
+                    continue
+                }
+            }
             if (c == '\\' && i + 1 < s.length && s[i + 1] in ESCAPABLE) {
                 buf.append(s[i + 1])
                 i += 2
@@ -49,6 +58,7 @@ internal class InlineParser(private val autoClose: Boolean) {
             }
             val match = when (c) {
                 '`' -> code(s, i)
+                '$' -> dollarMath(s, i)
                 '*', '_', '~' -> delimited(s, i)
                 '[' -> link(s, i)
                 '!' -> if (s.startsWith("![", i)) link(s, i + 1, image = true) else null
@@ -67,6 +77,51 @@ internal class InlineParser(private val autoClose: Boolean) {
         }
         flush()
         return out
+    }
+
+    // --- maths -------------------------------------------------------------------------------
+
+    /**
+     * `\( ... \)` and `\[ ... \]` inside a line of text. The text between the delimiters is kept as it is, so
+     * nothing in it is read as Markdown.
+     */
+    private fun bracketMath(s: String, i: Int): Match? {
+        val close = if (s[i + 1] == '(') "\\)" else "\\]"
+        val end = s.indexOf(close, i + 2)
+        if (end < 0) return null
+        val latex = s.substring(i + 2, end).trim()
+        return if (latex.isEmpty()) null else Match(Inline.Math(latex), end + close.length)
+    }
+
+    /**
+     * `$ ... $` and `$$ ... $$`. A dollar sign is only a delimiter when it clearly is one, so prices do not turn
+     * into formulas: the opening one must be followed by something other than a space, the closing one must
+     * follow something other than a space and must not be followed by a digit, and the formula ends at the
+     * first unescaped dollar sign. So `costs $5 or $10` and `$5-$10` stay plain text, `\$` is a literal dollar
+     * sign, and `$x_1$` is a formula whose underscore is not emphasis.
+     */
+    private fun dollarMath(s: String, i: Int): Match? {
+        val double = s.startsWith("$$", i)
+        val start = i + if (double) 2 else 1
+        if (start >= s.length || s[start].isWhitespace()) return null
+
+        var j = start
+        while (j < s.length) {
+            val c = s[j]
+            if (c == '\\') { j += 2; continue }
+            if (c == '$') break
+            j++
+        }
+        if (j >= s.length) return null
+
+        if (double) {
+            if (!s.startsWith("$$", j)) return null
+            val latex = s.substring(start, j).trim()
+            return if (latex.isEmpty()) null else Match(Inline.Math(latex), j + 2)
+        }
+        val validCloser = s[j - 1] !in " \t\n" && (j + 1 >= s.length || !s[j + 1].isDigit())
+        if (!validCloser) return null
+        return Match(Inline.Math(s.substring(start, j)), j + 1)
     }
 
     private fun runLength(s: String, i: Int, c: Char): Int {
