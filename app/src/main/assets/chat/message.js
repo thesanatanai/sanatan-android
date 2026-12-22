@@ -69,7 +69,9 @@
   }
 
   window.update = function () {
-    var data = JSON.parse(Bridge.payload());
+    var raw = Bridge.payload();
+    if (!raw) return; // still being built; the app calls again when it is ready
+    var data = JSON.parse(raw);
     var next = JSON.stringify(data.vars) + data.dark + data.deva;
     if (next !== theme) {
       theme = next; shown = []; diagrams = {}; root.innerHTML = '';

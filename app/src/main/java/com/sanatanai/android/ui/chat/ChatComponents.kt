@@ -80,6 +80,7 @@ import androidx.compose.ui.semantics.Role as SemanticsRole
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.sanatanai.android.data.Attachment
 import com.sanatanai.android.ui.LocalStrings
 import com.sanatanai.android.ui.common.Logo
 import com.sanatanai.android.ui.common.ThinkingDots
@@ -114,7 +115,7 @@ fun MessageList(messages: List<UiMessage>, onChatButton: (String) -> Unit) {
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
-            items(newestFirst, key = { it.key }) { message ->
+            items(newestFirst, key = { it.key }, contentType = { it.role }) { message ->
                 // No placement animation: it would jitter while a reply streams.
                 Box(Modifier.animateItem(fadeInSpec = tween(250), placementSpec = null)) {
                     when (message.role) {
@@ -273,7 +274,10 @@ private fun PromptRow(prompt: String, onClick: () -> Unit) {
 fun Composer(
     draft: String,
     onDraft: (String) -> Unit,
-    state: ChatUiState,
+    sending: Boolean,
+    enhancing: Boolean,
+    deepThink: Boolean,
+    pending: List<Attachment>,
     onSend: () -> Unit,
     onStop: () -> Unit,
     onAttach: () -> Unit,
@@ -284,7 +288,7 @@ fun Composer(
 ) {
     val strings = LocalStrings.current
     val colors = MaterialTheme.colorScheme
-    val canSend = !state.sending && (draft.isNotBlank() || state.pending.isNotEmpty())
+    val canSend = !sending && (draft.isNotBlank() || pending.isNotEmpty())
 
     Surface(
         color = cardColor(),
@@ -295,12 +299,12 @@ fun Composer(
         Column(
             Modifier.fillMaxWidth().animateContentSize().padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
         ) {
-            if (state.pending.isNotEmpty()) {
+            if (pending.isNotEmpty()) {
                 FlowRow(
                     Modifier.padding(start = 12.dp, top = 8.dp, end = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    state.pending.forEachIndexed { index, file ->
+                    pending.forEachIndexed { index, file ->
                         InputChip(
                             selected = false,
                             onClick = { onRemoveAttachment(index) },
@@ -327,26 +331,26 @@ fun Composer(
                 ),
             )
             Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                ComposerIcon(Icons.Filled.AttachFile, strings.attach, enabled = !state.sending, onClick = onAttach)
+                ComposerIcon(Icons.Filled.AttachFile, strings.attach, enabled = !sending, onClick = onAttach)
                 Spacer(Modifier.size(4.dp))
                 ToolPill(
                     label = strings.deepThink,
                     icon = Icons.Filled.Psychology,
-                    selected = state.deepThink,
-                    onClick = { onDeepThink(!state.deepThink) },
+                    selected = deepThink,
+                    onClick = { onDeepThink(!deepThink) },
                 )
                 Spacer(Modifier.size(4.dp))
-                if (state.enhancing) {
+                if (enhancing) {
                     Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.onSurfaceVariant)
                     }
                 } else {
-                    ComposerIcon(Icons.Filled.AutoAwesome, strings.enhancePrompt, enabled = !state.sending, onClick = onEnhance)
+                    ComposerIcon(Icons.Filled.AutoAwesome, strings.enhancePrompt, enabled = !sending, onClick = onEnhance)
                 }
                 Spacer(Modifier.weight(1f))
-                ComposerIcon(Icons.Filled.Mic, strings.voice, enabled = !state.sending, onClick = onVoice)
+                ComposerIcon(Icons.Filled.Mic, strings.voice, enabled = !sending, onClick = onVoice)
                 Spacer(Modifier.size(4.dp))
-                SendButton(sending = state.sending, canSend = canSend, onSend = onSend, onStop = onStop)
+                SendButton(sending = sending, canSend = canSend, onSend = onSend, onStop = onStop)
             }
         }
     }

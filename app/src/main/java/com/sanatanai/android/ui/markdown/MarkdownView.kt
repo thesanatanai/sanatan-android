@@ -23,9 +23,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
@@ -46,6 +48,10 @@ import com.sanatanai.android.ui.theme.cardColor
 import com.sanatanai.android.ui.theme.isDarkColors
 import com.sanatanai.android.ui.theme.successColor
 import com.sanatanai.android.ui.theme.warningColor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -118,16 +124,17 @@ fun MarkdownView(
     )
     val deva = body.fontFamily == NotoSansDevanagari
     val labels = HtmlLabels(strings.copy, strings.canvas, strings.diagram, strings.expand)
-    val payload = remember(text, streaming, vars, mermaid, labels, deva) {
-        val blocks = HtmlRenderer(labels).render(Markdown.parse(text, streaming))
-        JSONObject()
-            .put("blocks", JSONArray(blocks))
-            .put("vars", JSONObject(vars))
-            .put("mermaid", JSONObject(mermaid).put("darkMode", dark))
-            .put("dark", dark)
-            .put("deva", deva)
-            .put("diagramFailed", strings.diagramFailed)
-            .toString()
+    // Parsing a long reply is too slow for the main thread, above all while it streams. Text that arrives
+    // while one page update is being built is skipped over, so only the newest text is built next.
+    val input by rememberUpdatedState(
+        PageInput(text, streaming, vars, mermaid, labels, deva, dark, strings.diagramFailed),
+    )
+    val payload by produceState("") {
+        snapshotFlow { input }
+            .conflate()
+            .map { it.toJson() }
+            .flowOn(Dispatchers.Default)
+            .collect { value = it }
     }
 
     val context = LocalContext.current
@@ -154,7 +161,7 @@ fun MarkdownView(
                 ChatWebView(viewContext, bridge, onLink = { openLink(it) }, onGone = { failed = true })
             },
             update = { view ->
-                if (view.bridge.payload != payload) {
+                if (payload.isNotEmpty() && view.bridge.payload != payload) {
                     view.bridge.payload = payload
                     // Does nothing until the page has loaded, and the page reads the latest payload when it does.
                     view.evaluateJavascript("window.update && window.update()", null)
@@ -172,6 +179,27 @@ fun MarkdownView(
     expanded?.let { code ->
         DiagramDialog(code, onDismiss = { expanded = null }, onFailed = { expanded = null })
     }
+}
+
+/** Everything the chat page draws from. */
+private data class PageInput(
+    val text: String,
+    val streaming: Boolean,
+    val vars: Map<String, String>,
+    val mermaid: Map<String, String>,
+    val labels: HtmlLabels,
+    val deva: Boolean,
+    val dark: Boolean,
+    val diagramFailed: String,
+) {
+    fun toJson(): String = JSONObject()
+        .put("blocks", JSONArray(HtmlRenderer(labels).render(Markdown.parse(text, streaming))))
+        .put("vars", JSONObject(vars))
+        .put("mermaid", JSONObject(mermaid).put("darkMode", dark))
+        .put("dark", dark)
+        .put("deva", deva)
+        .put("diagramFailed", diagramFailed)
+        .toString()
 }
 
 private fun Color.hex() = String.format(Locale.ROOT, "#%06X", toArgb() and 0xFFFFFF)

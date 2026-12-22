@@ -100,7 +100,8 @@ fun ChatScreen(
         drawerState = drawerState,
         drawerContent = {
             ChatDrawer(
-                state = state,
+                chats = state.chats,
+                currentId = state.currentId,
                 user = user,
                 onNewChat = {
                     vm.newChat()
@@ -171,7 +172,10 @@ fun ChatScreen(
                     Composer(
                         draft = draft,
                         onDraft = { draft = it },
-                        state = state,
+                        sending = state.sending,
+                        enhancing = state.enhancing,
+                        deepThink = state.deepThink,
+                        pending = state.pending,
                         onSend = { if (vm.send(draft)) draft = "" },
                         onStop = vm::stop,
                         onAttach = { picker.launch(arrayOf("image/*", "application/pdf", "text/*")) },

@@ -4,6 +4,7 @@ import com.sanatanai.android.core.SseParser
 import com.sanatanai.android.core.StreamEvent
 import com.sanatanai.android.core.decodeStreamEvent
 import java.io.IOException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -11,6 +12,8 @@ import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Request
@@ -70,16 +73,22 @@ class SanatanApi(private val http: ApiHttp, private val session: SessionManager)
     // --- chats -----------------------------------------------------------------------------
 
     suspend fun chats(): List<ChatSummary> {
-        val array = parseArray(send("GET", "v1", "chats"))
-        return (0 until array.length()).mapNotNull { array.optJSONObject(it) }.map {
-            ChatSummary(it.str("id"), it.str("title"), it.optLong("timestamp"))
+        val body = send("GET", "v1", "chats")
+        return withContext(Dispatchers.Default) {
+            val array = parseArray(body)
+            (0 until array.length()).mapNotNull { array.optJSONObject(it) }.map {
+                ChatSummary(it.str("id"), it.str("title"), it.optLong("timestamp"))
+            }
         }
     }
 
     /** Starts a chat (the server reuses an empty one if it exists) and returns its id. */
     suspend fun createChat(): String = parseObject(send("POST", "v1", "chats")).str("id")
 
-    suspend fun chat(id: String): ChatDetail = parseObject(send("GET", "v1", "chats", id)).toChatDetail()
+    suspend fun chat(id: String): ChatDetail {
+        val body = send("GET", "v1", "chats", id)
+        return withContext(Dispatchers.Default) { parseObject(body).toChatDetail() }
+    }
 
     suspend fun renameChat(id: String, title: String) {
         send("PATCH", "v1", "chats", id, body = JSONObject().put("title", title))
@@ -111,7 +120,7 @@ class SanatanApi(private val http: ApiHttp, private val session: SessionManager)
             token = session.accessTokenAfterUnauthorized(token)
             emitAll(open(chatId, message, thinking, token))
         }
-    }
+    }.flowOn(Dispatchers.IO) // building the request encodes any attachments, which is too slow for the main thread
 
     private fun open(chatId: String, message: OutgoingMessage, thinking: Thinking, token: String): Flow<StreamEvent> =
         callbackFlow {

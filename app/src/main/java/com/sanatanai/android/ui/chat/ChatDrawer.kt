@@ -65,7 +65,8 @@ import com.sanatanai.android.ui.common.sanatanFieldColors
 
 @Composable
 fun ChatDrawer(
-    state: ChatUiState,
+    chats: List<ChatSummary>,
+    currentId: String?,
     user: User,
     onNewChat: () -> Unit,
     onOpenChat: (String) -> Unit,
@@ -82,8 +83,8 @@ fun ChatDrawer(
     var renaming by remember { mutableStateOf<ChatSummary?>(null) }
     var deleting by remember { mutableStateOf<ChatSummary?>(null) }
 
-    val groups = remember(state.chats) {
-        state.chats.sortedByDescending { it.timestamp }.groupBy { historyGroup(it.timestamp) }
+    val groups = remember(chats) {
+        chats.sortedByDescending { it.timestamp }.groupBy { historyGroup(it.timestamp) }
     }
 
     ModalDrawerSheet(drawerContainerColor = colors.background) {
@@ -123,7 +124,7 @@ fun ChatDrawer(
                     items(chats, key = { it.id }) { chat ->
                         ChatRow(
                             chat = chat,
-                            selected = chat.id == state.currentId,
+                            selected = chat.id == currentId,
                             onClick = { onOpenChat(chat.id) },
                             onRename = { renaming = chat },
                             onDelete = { deleting = chat },
