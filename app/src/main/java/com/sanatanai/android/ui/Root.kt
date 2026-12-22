@@ -67,6 +67,7 @@ fun SanatanRoot(container: AppContainer) {
                     SessionState.Loading -> LoadingScreen()
                     SessionState.Unavailable -> UnavailableScreen(onRetry = container::retryRestore)
                     SessionState.SignedOut -> if (!termsAgreed) {
+                        TrackScreen("welcome")
                         WelcomeScreen(
                             language = language,
                             onLanguage = prefs::setLanguage,
@@ -76,6 +77,7 @@ fun SanatanRoot(container: AppContainer) {
                         val signIn: SignInViewModel = viewModel(
                             factory = viewModelFactory { initializer { SignInViewModel(container.session, prefs) } },
                         )
+                        TrackScreen("sign_in")
                         SignInScreen(signIn, language = language, onLanguage = prefs::setLanguage)
                     }
                     is SessionState.SignedIn -> SignedInHost(container, current.user, language)
@@ -102,8 +104,10 @@ private fun SignedInHost(container: AppContainer, user: User, language: String) 
                 initializer { SettingsViewModel(container.api, container.session, container.prefs) }
             },
         )
+        TrackScreen("settings")
         SettingsScreen(settings, container.prefs, container.updater, user, onBack = { showSettings = false })
     } else {
+        TrackScreen("chat")
         ChatScreen(chat, user, language, onOpenSettings = { showSettings = true })
     }
 }
