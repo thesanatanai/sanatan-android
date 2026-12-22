@@ -165,6 +165,14 @@ jobs:
 
           echo "APK signature verification successful."
 
+          # Play Protect can block a sideloaded app that is able to install packages. Never publish one.
+          AAPT="$(dirname "$APKSIGNER")/aapt2"
+          permissions="$("$AAPT" dump permissions "$APK")"
+          if grep -qE "REQUEST_INSTALL_PACKAGES|UPDATE_PACKAGES_WITHOUT_USER_ACTION" <<< "$permissions"; then
+            echo "::error::The APK asks to install packages."
+            exit 1
+          fi
+
       - name: Stage APK
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -177,8 +185,8 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk \
             "release-files/sanatan-ai-$VERSION.apk"
 
-      # The bundle is for Google Play, so it is built separately with the in-app updater switched off
-      # (Play does not allow an app to update itself or to install other apps).
+      # The bundle is for Google Play, so it is built separately with the update check switched off
+      # (Play does not allow an app to send people elsewhere for updates).
       - name: Build signed release AAB
         if: inputs.build_aab == 'true'
         env:
@@ -230,11 +238,11 @@ jobs:
             exit 1
           }
           if grep -aq "REQUEST_INSTALL_PACKAGES" "$manifest"; then
-            echo "::error::The AAB still asks to install packages. Google Play does not allow the in-app updater."
+            echo "::error::The AAB asks to install packages. Google Play does not allow that."
             exit 1
           fi
 
-          echo "AAB signature verified, and it does not contain the in-app updater permissions."
+          echo "AAB signature verified, and it does not ask to install packages."
 
       - name: Prepare release files
         env:
