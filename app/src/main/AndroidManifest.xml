@@ -3,12 +3,6 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
 
-    <!-- In-app updates: ask Android to install the downloaded APK, and skip the confirmation for later updates where allowed. -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
-    <!-- Lets the updater avoid downloading over a metered (mobile data) connection on its own. -->
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-
     <!-- Lets the app hand voice input to the device's speech recogniser. -->
     <queries>
         <intent>
@@ -54,10 +48,5 @@
                 <data android:pathPrefix="/app/" />
             </intent-filter>
         </activity>
-
-        <!-- Receives the package installer's answer after an in-app update. Not exported: only our own install session can call it. -->
-        <receiver
-            android:name=".InstallResultReceiver"
-            android:exported="false" />
     </application>
 </manifest>

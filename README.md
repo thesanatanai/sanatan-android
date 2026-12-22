@@ -39,7 +39,7 @@ This is the native Android app for [Sanatan AI](https://github.com/thesanatanai/
 - **Settings**: name, language (saved on your account), theme, AI memories, update preferences, and sign out of this device or all devices.
 - **Calendar and Gita**: two buttons at the bottom of the chat drawer open [Sanatan Calendar](https://calendar.shivam.click) and the [Bhagavad Gita viewer](https://shivamsharma999.github.io/gita) in the browser.
 - **Opens site links**: links to the chat page, `https://sanatan.shivam.click/app`, open this app, see [Opening site links](#opening-site-links).
-- **Automatic updates**: the app keeps itself on the latest stable GitHub release (see [Automatic updates](#automatic-updates)).
+- **Automatic updates**: the app tells you when there is a newer stable GitHub release (see [Automatic updates](#automatic-updates)).
 
 **Not included yet:** the Panchang calendar and Gita viewer as native screens (they open in the browser), and in-app account deletion (the API has no endpoint for it yet, see [Google Play](#google-play)).
 
@@ -59,7 +59,7 @@ A debug build talks to `http://10.0.2.2:8080` by default, which is an API runnin
 
 ### Tests
 
-The unit tests cover the parts that are easy to get subtly wrong: the Markdown and custom-tag parser (including half-written text while a reply is streaming), partial JSON, the SSE reader, history grouping, which GitHub releases the updater is willing to install and how versions are compared, and the session rules (single-flight token refresh, `refresh_race` handling, and never signing out on a network error).
+The unit tests cover the parts that are easy to get subtly wrong: the Markdown and custom-tag parser (including half-written text while a reply is streaming), partial JSON, the SSE reader, history grouping, which GitHub releases the app is willing to offer and how versions are compared, and the session rules (single-flight token refresh, `refresh_race` handling, and never signing out on a network error).
 
 ### Checking it on a device
 
@@ -73,7 +73,7 @@ Run through this once on an emulator or phone before a release:
 6. Attach an image and a PDF; try a 5 MB file (refused) and a fourth file (refused).
 7. Hindi: switch language in Settings; every screen and the keyboard voice input follow it.
 8. Sign out on all devices, then sign in again: no previous chats or memories show.
-9. Updates (release build only): install an older release APK, publish a newer **stable** release, then reopen the app. An update dialog appears; *Update now* downloads it and Android asks to install. Settings > Updates > *Check for updates* says you are up to date afterwards.
+9. Updates (release build only): install an older release APK, publish a newer **stable** release, then reopen the app. An update dialog appears; *Update now* opens the APK in the browser; install the downloaded file. Settings > Updates > *Check for updates* says you are up to date afterwards.
 
 ## Opening site links
 
@@ -94,8 +94,8 @@ These settings are baked into the app at build time. Pass them as `-P` flags, pu
 | `SANATAN_API_URL` | release builds | Base URL of the Sanatan AI API, for example `https://api.example.com`. Debug builds default to `http://10.0.2.2:8080`. |
 | `GOOGLE_WEB_CLIENT_ID` | optional | The **web** OAuth client ID that your API checks Google tokens against (its `GOOGLE_CLIENT_ID`). Leave it empty to hide the Google button. |
 | `SANATAN_SITE_URL` | optional | Website used for the Terms and Privacy links. Defaults to `https://sanatan.shivam.click`. |
-| `SANATAN_UPDATE_REPO` | optional | The GitHub repository, as `owner/name`, whose latest stable release the app updates itself from. Defaults to `thesanatanai/sanatan-android`. |
-| `SANATAN_SELF_UPDATE` | optional | `false` builds an app that never updates itself and does not ask for the right to install apps, as Google Play requires. Anything else, or unset, keeps the updater. |
+| `SANATAN_UPDATE_REPO` | optional | The GitHub repository, as `owner/name`, whose latest stable release the app checks for updates. Defaults to `thesanatanai/sanatan-android`. |
+| `SANATAN_SELF_UPDATE` | optional | `false` builds an app with no update check, as Google Play requires. Anything else, or unset, keeps it. |
 
 ### Google sign-in
 
@@ -103,25 +103,20 @@ Besides the web client ID above, Google needs an **Android** OAuth client in the
 
 ## Automatic updates
 
-Release builds keep themselves up to date from this repository's GitHub Releases, without any store.
+The release APK checks the latest **stable** GitHub release and tells you when there is a newer one.
 
-**How it works**
+1. On launch (at most once every six hours), and whenever you tap *Settings > Updates > Check for updates*, the app asks GitHub for the repository's releases. Drafts and pre-releases are ignored, and so is any tag that is not a version such as `android-apk-v1.0.57`.
+2. *Update now* opens that release's `.apk` in your browser. Open the downloaded file to install it. Android may ask you to allow your browser to install apps.
+3. Android only accepts an update signed with the **same key** as the installed app.
 
-1. On launch (at most once every six hours) and whenever you tap *Settings > Updates > Check for updates*, the app asks GitHub for the repository's releases. **Only stable releases count**: drafts and pre-releases are ignored, and so is any tag that is not a version such as `android-apk-v1.0.57`.
-2. If a higher version exists, the app downloads it in the background (the default, only on an unmetered network such as Wi-Fi) or asks you first. A switch in Settings turns the background download off.
-3. The APK must match the SHA-256 that GitHub reports for it (or the one in `SHA256SUMS.txt`) and must be a package with this app's own id. Otherwise it is deleted and nothing is installed. The download link must also belong to this repository.
-4. The APK is handed to Android's package installer. Android only accepts an update that is signed with the **same key** as the installed app, so a swapped or foreign file can never replace it.
+- The app does **not** download or install packages itself. An app that can install other apps looks like a "dropper" to Google Play Protect, which may block it as harmful. The workflow refuses to publish an APK that asks for that permission.
+- A release has to carry a **higher** version than the installed one.
+- Debug builds never check for updates.
+- A forked repository checks its own releases: the workflow passes `SANATAN_UPDATE_REPO=${{ github.repository }}` to the build.
 
-**What to expect**
+> **Publishing a release that users receive.** The *Android APK* workflow publishes a **pre-release** by default, and the app ignores pre-releases. Run it with *Publish as a pre-release* set to **false** (or edit the release on GitHub and untick *Set as a pre-release*).
 
-- Android does not let an ordinary app install itself silently. The first time, you are asked to allow *Install unknown apps* for Sanatan AI, and Android shows its own install confirmation. On Android 12 and newer, later updates made through the app can go through without that confirmation. The app always asks before installing, so an update never interrupts a chat on its own.
-- The app compares version names, so a release has to carry a **higher** version than the installed one. Version codes already rise with every workflow run.
-- Debug builds never update themselves, because they are signed with a different key.
-- A forked repository updates from itself: the workflow passes `SANATAN_UPDATE_REPO=${{ github.repository }}` to the build.
-
-> **Publishing a release that users receive.** The *Android APK* workflow publishes a **pre-release** by default, and the updater ignores pre-releases. Run it with *Publish as a pre-release* set to **false** (or edit the release on GitHub and untick *Set as a pre-release*) to roll an update out.
-
-**Google Play.** Play does not allow an app to update itself outside Play. Build the Play bundle with `SANATAN_SELF_UPDATE=false`: the updater never runs, and the install permissions and the install receiver are removed from the manifest (`app/src/noSelfUpdate/AndroidManifest.xml`). The GitHub Actions workflow does this for the `.aab` it builds. The APK that is published for the updater always keeps it.
+**Google Play.** Play does not allow an app to send people elsewhere for updates. Build the Play bundle with `SANATAN_SELF_UPDATE=false` to leave the update check out. The GitHub Actions workflow does this for the `.aab` it builds.
 
 ## Releases
 
@@ -144,10 +139,10 @@ export ANDROID_KEYSTORE_PASSWORD=...
 export ANDROID_KEY_ALIAS=upload
 export APP_VERSION_CODE=1 APP_VERSION_NAME=1.0.0
 
-# APK to install or share directly (keeps the in-app updater)
+# APK to install or share directly (checks GitHub for updates)
 ./gradlew :app:assembleRelease
 
-# Android App Bundle for Google Play (no in-app updater)
+# Android App Bundle for Google Play (no update check)
 SANATAN_SELF_UPDATE=false ./gradlew :app:bundleRelease
 ```
 
@@ -157,7 +152,7 @@ SANATAN_SELF_UPDATE=false ./gradlew :app:bundleRelease
 | `app/build/outputs/bundle/release/app-release.aab` | upload to Google Play |
 | `app/build/outputs/mapping/release/mapping.txt` | upload with the AAB so crash reports can be read |
 
-Run them one after the other: both write to the same `build` folder, and the two builds differ (one has the updater, one does not), so copy the first output somewhere safe before running the second.
+Run them one after the other: both write to the same `build` folder, and the two builds differ (one has the update check, one does not), so copy the first output somewhere safe before running the second.
 
 A release build fails fast if `SANATAN_API_URL` is missing, and without `ANDROID_KEYSTORE_PATH` the release APK is unsigned and will not install.
 
@@ -167,7 +162,7 @@ The **Android APK** workflow (`.github/workflows/android.yml`) builds a signed r
 
 Each release is tagged `android-apk-v<version>` and holds `sanatan-ai-<version>.apk`, `sanatan-ai-<version>.aab` (unless switched off) and a `SHA256SUMS.txt` that covers both, with release notes generated from the commits. The workflow checks the APK and AAB signatures before publishing, and running a version that already exists replaces its files instead of failing (a `.aab` left over from an earlier run stays until you delete it from the release).
 
-The `.aab` is built in a second Gradle run with `SANATAN_SELF_UPDATE=false`, and the workflow fails if the finished bundle still asks for the install permission. Both files use the same version name and version code, and both are signed with the upload key from the secrets below. The in-app updater only looks at the `.apk`, so the `.aab` never reaches phones from GitHub.
+The `.aab` is built in a second Gradle run with `SANATAN_SELF_UPDATE=false`, and the workflow fails if the APK or the bundle asks for the install permission. Both files use the same version name and version code, and both are signed with the upload key from the secrets below. The update check only looks at the `.apk`, so the `.aab` never reaches phones from GitHub.
 
 **One-time setup.** Create these under *Settings > Secrets and variables > Actions*:
 
@@ -181,7 +176,7 @@ The `.aab` is built in a second Gradle run with `SANATAN_SELF_UPDATE=false`, and
 
 `scripts/setup-github.sh <owner>/<repo>` can do the keystore and secrets part for you (it needs the `gh` CLI, `keytool` and `base64`).
 
-The API address, Google client ID and site URL are set in the **Build signed release APK** step of the workflow file itself. If you fork this project, edit those three values there. The same step sets `SANATAN_UPDATE_REPO` to the repository that runs the workflow, so a fork's app updates from the fork. Tick *Publish as a pre-release* off to make a release reach users, see [Automatic updates](#automatic-updates). Also allow the workflow to create releases under *Settings > Actions > General > Workflow permissions > Read and write permissions*.
+The API address, Google client ID and site URL are set in the **Build signed release APK** step of the workflow file itself. If you fork this project, edit those three values there. The same step sets `SANATAN_UPDATE_REPO` to the repository that runs the workflow, so a fork's app checks the fork for updates. Tick *Publish as a pre-release* off to make a release reach users, see [Automatic updates](#automatic-updates). Also allow the workflow to create releases under *Settings > Actions > General > Workflow permissions > Read and write permissions*.
 
 **Versions.** The first two numbers come from `version.txt` (for example `1.0`); edit that file to start a new minor or major line. The last number is the workflow run number, which always rises. The Android version code, which Google Play requires to increase with every upload, is the run number too. If the app was already published with higher codes, set `ANDROID_VERSION_CODE_OFFSET` to a number that lifts the run number above them.
 
@@ -190,7 +185,7 @@ The API address, Google client ID and site URL are set in the **Build signed rel
 - Google Play requires apps that let people create an account to also let them **delete the account and its data from inside the app**, and to give a web page for it. The API does not offer an account-deletion endpoint yet, so add one first and then an entry in Settings.
 - The Data safety form should list: email address, name, chat messages and attached files (sent to the API and to Google's Gemini models), and the optional AI memories.
 - Losing the upload key means asking Play to reset it, so back it up.
-- Upload the `.aab` from the release (or from a local `SANATAN_SELF_UPDATE=false` build), not the `.apk`. The workflow's bundle has no in-app updater, see [Automatic updates](#automatic-updates).
+- Upload the `.aab` from the release (or from a local `SANATAN_SELF_UPDATE=false` build), not the `.apk`. The workflow's bundle has no update check, see [Automatic updates](#automatic-updates).
 - Play re-signs the app with its own key, so a phone with the Play version cannot be updated by the GitHub `.apk` (and the other way round) without uninstalling first. Pick one channel per device.
 
 ## Architecture
@@ -198,7 +193,7 @@ The API address, Google client ID and site URL are set in the **Build signed rel
 ```
 app/src/main/java/com/sanatanai/android/
   core/    Markdown and custom-tag parser, partial JSON, SSE reader. Plain Kotlin, no Android classes.
-  data/    API client, session manager, encrypted token store, preferences, in-app updater.
+  data/    API client, session manager, encrypted token store, preferences, update check.
   ui/      Compose screens: welcome, sign-in, chat, settings, update dialog, and the reply renderer.
 ```
 

@@ -228,18 +228,13 @@ fun SettingsScreen(vm: SettingsViewModel, prefs: Prefs, updater: UpdateManager, 
 
             if (updater.enabled) {
                 val update by updater.state.collectAsStateWithLifecycle()
-                val autoUpdate by prefs.autoUpdate.collectAsStateWithLifecycle()
                 Section(strings.updatesTitle) {
                     updateStatusText(update, strings)?.let {
                         Text(it, style = MaterialTheme.typography.bodyMedium)
                     }
-                    val busy = update is UpdateState.Checking ||
-                        update is UpdateState.Downloading ||
-                        update is UpdateState.Installing
+                    val busy = update is UpdateState.Checking
                     val (label, action) = when (val current = update) {
                         is UpdateState.Available -> strings.updateNow to updater::update
-                        is UpdateState.Ready -> strings.updateInstall to updater::update
-                        is UpdateState.NeedsPermission -> strings.updateOpenSettings to updater::openInstallSettings
                         is UpdateState.Failed ->
                             if (current.release != null) strings.retry to updater::update
                             else strings.checkForUpdates to updater::checkNow
@@ -252,18 +247,6 @@ fun SettingsScreen(vm: SettingsViewModel, prefs: Prefs, updater: UpdateManager, 
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     ) { Text(label, style = MaterialTheme.typography.labelLarge) }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(strings.updateAuto, style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                strings.updateAutoHint,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Switch(checked = autoUpdate, onCheckedChange = prefs::setAutoUpdate)
-                    }
                 }
             }
 
