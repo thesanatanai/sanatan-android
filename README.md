@@ -101,6 +101,12 @@ These settings are baked into the app at build time. Pass them as `-P` flags, pu
 
 Besides the web client ID above, Google needs an **Android** OAuth client in the same Cloud project, with package name `com.sanatanai.android` and the SHA-1 fingerprint of the key that signs the build. Add one per key: your debug key (`./gradlew signingReport`), your upload key, and the Play App Signing key shown in the Play Console.
 
+## Analytics
+
+The app uses Google Analytics for Firebase. It records the library's automatic events and which screen is open (`welcome`, `sign_in`, `chat`, `settings`). The app's own code sends no chat text, names or email addresses, and the advertising ID is switched off.
+
+The settings come from `app/google-services.json`. If you fork this project, replace that file with your own from the Firebase console, or your builds will report to this project.
+
 ## Automatic updates
 
 Release builds keep themselves up to date from this repository's GitHub Releases, without any store.
@@ -188,7 +194,7 @@ The API address, Google client ID and site URL are set in the **Build signed rel
 ### Google Play
 
 - Google Play requires apps that let people create an account to also let them **delete the account and its data from inside the app**, and to give a web page for it. The API does not offer an account-deletion endpoint yet, so add one first and then an entry in Settings.
-- The Data safety form should list: email address, name, chat messages and attached files (sent to the API and to Google's Gemini models), and the optional AI memories.
+- The Data safety form should list: email address, name, chat messages and attached files (sent to the API and to Google's Gemini models), and the optional AI memories. It should also declare what Google Analytics collects: app interactions and device or other IDs.
 - Losing the upload key means asking Play to reset it, so back it up.
 - Upload the `.aab` from the release (or from a local `SANATAN_SELF_UPDATE=false` build), not the `.apk`. The workflow's bundle has no in-app updater, see [Automatic updates](#automatic-updates).
 - Play re-signs the app with its own key, so a phone with the Play version cannot be updated by the GitHub `.apk` (and the other way round) without uninstalling first. Pick one channel per device.
