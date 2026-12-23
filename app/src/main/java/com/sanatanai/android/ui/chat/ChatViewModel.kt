@@ -6,8 +6,9 @@ import androidx.lifecycle.viewModelScope
 import com.sanatanai.android.core.StreamEvent
 import com.sanatanai.android.data.Attachment
 import com.sanatanai.android.data.AttachmentReader
+import com.sanatanai.android.data.ApiException
 import com.sanatanai.android.data.AttachmentResult
-import com.sanatanai.android.data.ChatDetail
+import com.sanatanai.android.data.ChatStore
 import com.sanatanai.android.data.ChatSummary
 import com.sanatanai.android.data.MAX_ATTACHMENTS
 import com.sanatanai.android.data.OutgoingMessage
@@ -15,6 +16,7 @@ import com.sanatanai.android.data.Prefs
 import com.sanatanai.android.data.SanatanApi
 import com.sanatanai.android.data.SessionManager
 import com.sanatanai.android.data.SessionState
+import com.sanatanai.android.data.StoredMessage
 import com.sanatanai.android.data.Thinking
 import com.sanatanai.android.ui.Notice
 import com.sanatanai.android.ui.toNotice
@@ -43,6 +45,9 @@ data class UiMessage(
     val error: Notice? = null,
 )
 
+/** Whether the open chat is confirmed to match the server. Sending is only allowed when it is. */
+enum class ChatSync { UpToDate, Updating, Failed }
+
 data class ChatUiState(
     /** The first load of the chat list. */
     val loading: Boolean = true,
@@ -50,7 +55,11 @@ data class ChatUiState(
     val chats: List<ChatSummary> = emptyList(),
     val currentId: String? = null,
     val messages: List<UiMessage> = emptyList(),
+    /** Opening a chat and there is nothing to show yet. */
     val loadingMessages: Boolean = false,
+    val sync: ChatSync = ChatSync.UpToDate,
+    /** The update failed and there is no stored copy to show instead. */
+    val unavailable: Boolean = false,
     val sending: Boolean = false,
     val enhancing: Boolean = false,
     val deepThink: Boolean = false,
@@ -65,6 +74,7 @@ class ChatViewModel(
     private val session: SessionManager,
     private val prefs: Prefs,
     private val attachments: AttachmentReader,
+    private val store: ChatStore,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ChatUiState(deepThink = prefs.deepThink.value))
@@ -75,6 +85,7 @@ class ChatViewModel(
     private var loadJob: Job? = null
     private var streamGeneration = 0
     private var loadedFor: String? = null
+    private val userId: String get() = loadedFor.orEmpty()
 
     init {
         // The screen follows the session: load when somebody signs in, forget everything on sign-out.
@@ -109,7 +120,8 @@ class ChatViewModel(
         loadJob = viewModelScope.launch {
             _state.update { it.copy(loading = true, loadError = null) }
             try {
-                val chats = api.chats()
+                // The first chat always comes from the server; the stored copy is only used when opening a chat.
+                val chats = fetchChats()
                 val first = chats.firstOrNull()
                 val detail = first?.let { api.chat(it.id) }
                 _state.update {
@@ -117,9 +129,13 @@ class ChatViewModel(
                         loading = false,
                         chats = chats,
                         currentId = first?.id,
-                        messages = detail?.toUi().orEmpty(),
+                        messages = detail?.messages?.toUi().orEmpty(),
+                        loadingMessages = false,
+                        sync = ChatSync.UpToDate,
+                        unavailable = false,
                     )
                 }
+                if (first != null && detail != null) store.saveMessages(userId, first.id, detail.messages)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -129,45 +145,98 @@ class ChatViewModel(
         }
     }
 
+    /** Shows the stored copy at once, then updates it from the server. Sending waits for that update. */
     fun openChat(id: String) {
-        val current = _state.value
-        if (id == current.currentId && !current.loadingMessages) return
+        if (id == _state.value.currentId) {
+            retryUpdate() // tapping the open chat again only matters when its update failed
+            return
+        }
         streamJob?.cancel()
         loadJob?.cancel()
         _state.update {
-            it.copy(currentId = id, messages = emptyList(), loadingMessages = true, sending = false, pending = emptyList())
+            it.copy(
+                currentId = id,
+                messages = emptyList(),
+                loadingMessages = true,
+                sync = ChatSync.Updating,
+                unavailable = false,
+                sending = false,
+                pending = emptyList(),
+            )
         }
         loadJob = viewModelScope.launch {
-            try {
-                val detail = api.chat(id)
-                _state.update { if (it.currentId == id) it.copy(messages = detail.toUi(), loadingMessages = false) else it }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _state.update { if (it.currentId == id) it.copy(loadingMessages = false, notice = e.toNotice()) else it }
+            val stored = store.messages(userId, id)
+            if (stored != null) {
+                _state.update { if (it.currentId == id) it.copy(messages = stored.toUi(), loadingMessages = false) else it }
             }
+            updateFromServer(id)
+        }
+    }
+
+    fun retryUpdate() {
+        val s = _state.value
+        val id = s.currentId ?: return
+        if (s.sync != ChatSync.Failed) return
+        _state.update { it.copy(sync = ChatSync.Updating, loadingMessages = it.unavailable, unavailable = false) }
+        loadJob = viewModelScope.launch { updateFromServer(id) }
+    }
+
+    private suspend fun updateFromServer(id: String) {
+        try {
+            val detail = api.chat(id)
+            _state.update {
+                if (it.currentId != id) return@update it
+                it.copy(
+                    messages = detail.messages.toUi(shown = it.messages),
+                    loadingMessages = false,
+                    sync = ChatSync.UpToDate,
+                )
+            }
+            store.saveMessages(userId, id, detail.messages)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val gone = e is ApiException && e.status == 404
+            if (gone) store.deleteChat(userId, id)
+            _state.update {
+                if (it.currentId != id) return@update it
+                it.copy(
+                    messages = if (gone) emptyList() else it.messages,
+                    unavailable = gone || it.loadingMessages,
+                    loadingMessages = false,
+                    sync = ChatSync.Failed,
+                    notice = e.toNotice(),
+                )
+            }
+            if (gone) refreshChats()
         }
     }
 
     fun newChat() {
         val s = _state.value
-        if (s.currentId != null && s.messages.isEmpty()) return // already looking at an empty chat
+        // Already looking at an empty chat, and the server has confirmed it is empty.
+        if (s.currentId != null && s.messages.isEmpty() && s.sync == ChatSync.UpToDate) return
         streamJob?.cancel()
-        loadJob?.cancel()
         viewModelScope.launch {
             try {
                 val id = api.createChat()
-                val chats = api.chats()
+                val chats = fetchChats()
+                loadJob?.cancel() // only now: if creating fails, the open chat carries on updating
                 _state.update {
                     it.copy(
+                        loading = false,
+                        loadError = null,
                         chats = chats,
                         currentId = id,
                         messages = emptyList(),
                         loadingMessages = false,
+                        sync = ChatSync.UpToDate,
+                        unavailable = false,
                         sending = false,
                         pending = emptyList(),
                     )
                 }
+                store.saveMessages(userId, id, emptyList())
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -180,7 +249,8 @@ class ChatViewModel(
         viewModelScope.launch {
             try {
                 api.deleteChat(id)
-                val chats = api.chats() // the server always keeps at least one chat
+                store.deleteChat(userId, id)
+                val chats = fetchChats() // the server always keeps at least one chat
                 val wasCurrent = id == _state.value.currentId
                 _state.update { it.copy(chats = chats) }
                 if (wasCurrent) chats.firstOrNull()?.let { openChat(it.id) }
@@ -207,9 +277,13 @@ class ChatViewModel(
         }
     }
 
+    /** The chat list from the server. Stored chats that are no longer on it are dropped. */
+    private suspend fun fetchChats(): List<ChatSummary> =
+        api.chats().also { chats -> store.keepChats(userId, chats.map { it.id }) }
+
     private suspend fun refreshChats() {
         try {
-            val chats = api.chats()
+            val chats = fetchChats()
             _state.update { it.copy(chats = chats) }
         } catch (e: CancellationException) {
             throw e
@@ -224,6 +298,7 @@ class ChatViewModel(
     fun send(text: String): Boolean {
         val s = _state.value
         val chatId = s.currentId ?: return false
+        if (s.sync != ChatSync.UpToDate) return false
         val clean = text.trim()
         if (s.sending || (clean.isEmpty() && s.pending.isEmpty())) return false
 
@@ -239,11 +314,16 @@ class ChatViewModel(
         if (isFirstMessage && clean.isNotEmpty()) generateTitle(chatId, clean)
 
         val thinking = if (s.deepThink) Thinking.High else Thinking.Medium
+        val owner = userId
+        val reply = StringBuilder()
         streamJob = viewModelScope.launch {
             try {
                 api.streamReply(chatId, OutgoingMessage(clean, files), thinking).collect { event ->
                     when (event) {
-                        is StreamEvent.Text -> updateMessage(modelMessage.key) { it.copy(text = it.text + event.text) }
+                        is StreamEvent.Text -> {
+                            reply.append(event.text)
+                            updateMessage(modelMessage.key) { it.copy(text = it.text + event.text) }
+                        }
                         StreamEvent.Done -> Unit
                         is StreamEvent.Error -> updateMessage(modelMessage.key) {
                             it.copy(error = if (event.message.isBlank()) Notice.Generic else Notice.Server(event.message))
@@ -258,6 +338,14 @@ class ChatViewModel(
                 withContext(NonCancellable) {
                     updateMessage(modelMessage.key) { it.copy(streaming = false) }
                     if (generation == streamGeneration) _state.update { it.copy(sending = false) }
+                    // A reply means the server has the message, so the stored chat can take both.
+                    if (reply.isNotEmpty()) {
+                        val turn = listOf(
+                            StoredMessage("user", clean, files.map { it.mimeType }),
+                            StoredMessage("model", reply.toString(), emptyList()),
+                        )
+                        store.appendMessages(owner, chatId, turn)
+                    }
                     refreshChats()
                 }
             }
@@ -347,10 +435,12 @@ class ChatViewModel(
         _state.update { it.copy(notice = null) }
     }
 
-    private fun ChatDetail.toUi(): List<UiMessage> = messages.map { m ->
+    /** Messages already on screen keep their keys, so an update does not redraw them all. */
+    private fun List<StoredMessage>.toUi(shown: List<UiMessage> = emptyList()): List<UiMessage> = mapIndexed { index, m ->
+        val role = if (m.role == "model") Role.Model else Role.User
         UiMessage(
-            key = nextKey++,
-            role = if (m.role == "model") Role.Model else Role.User,
+            key = shown.getOrNull(index)?.takeIf { it.role == role }?.key ?: nextKey++,
+            role = role,
             text = m.text,
             attachments = m.attachmentTypes.map { UiAttachment(it.ifBlank { "file" }) },
         )

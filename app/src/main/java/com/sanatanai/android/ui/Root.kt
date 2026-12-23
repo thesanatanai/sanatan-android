@@ -93,7 +93,9 @@ private fun SignedInHost(container: AppContainer, user: User, language: String) 
     var showSettings by rememberSaveable { mutableStateOf(false) }
     val chat: ChatViewModel = viewModel(
         factory = viewModelFactory {
-            initializer { ChatViewModel(container.api, container.session, container.prefs, container.attachments) }
+            initializer {
+                ChatViewModel(container.api, container.session, container.prefs, container.attachments, container.store)
+            }
         },
     )
     BackHandler(enabled = showSettings) { showSettings = false }
@@ -101,7 +103,9 @@ private fun SignedInHost(container: AppContainer, user: User, language: String) 
     if (showSettings) {
         val settings: SettingsViewModel = viewModel(
             factory = viewModelFactory {
-                initializer { SettingsViewModel(container.api, container.session, container.prefs) }
+                initializer {
+                    SettingsViewModel(container.api, container.session, container.prefs, container.store)
+                }
             },
         )
         TrackScreen("settings")

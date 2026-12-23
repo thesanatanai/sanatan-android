@@ -275,6 +275,7 @@ fun Composer(
     draft: String,
     onDraft: (String) -> Unit,
     sending: Boolean,
+    locked: Boolean,
     enhancing: Boolean,
     deepThink: Boolean,
     pending: List<Attachment>,
@@ -288,7 +289,7 @@ fun Composer(
 ) {
     val strings = LocalStrings.current
     val colors = MaterialTheme.colorScheme
-    val canSend = !sending && (draft.isNotBlank() || pending.isNotEmpty())
+    val canSend = !sending && !locked && (draft.isNotBlank() || pending.isNotEmpty())
 
     Surface(
         color = cardColor(),

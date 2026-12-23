@@ -7,9 +7,12 @@ import com.sanatanai.android.data.Prefs
 import com.sanatanai.android.data.RemoteAuthApi
 import com.sanatanai.android.data.SanatanApi
 import com.sanatanai.android.data.SessionManager
+import com.sanatanai.android.data.SessionState
+import com.sanatanai.android.data.SqliteChatStore
 import com.sanatanai.android.data.TokenVault
 import com.sanatanai.android.data.UpdateManager
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -36,6 +39,7 @@ class AppContainer(context: Context) {
     val session = SessionManager(RemoteAuthApi(http), TokenVault(appContext))
     val api = SanatanApi(http, session)
     val attachments = AttachmentReader(appContext.contentResolver)
+    val store = SqliteChatStore(appContext) { (session.state.value as? SessionState.SignedIn)?.user?.id }
 
     // GitHub gets its own client so nothing meant for the Sanatan AI API (such as a login token) can ever reach it.
     val updater = UpdateManager(
@@ -49,8 +53,37 @@ class AppContainer(context: Context) {
     )
 
     init {
+        scope.launch { keepStoreInStep() }
         scope.launch { session.restore() }
         updater.checkOnLaunch()
+    }
+
+    /** Wipes the local copy on sign-out, and stores the memories of whoever signs in. */
+    private suspend fun keepStoreInStep() {
+        var synced: String? = null
+        session.state.collect { state ->
+            when (state) {
+                SessionState.SignedOut -> {
+                    synced = null
+                    store.clear()
+                }
+                is SessionState.SignedIn -> if (synced != state.user.id) {
+                    synced = state.user.id
+                    scope.launch { syncMemories(state.user.id) }
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    private suspend fun syncMemories(userId: String) {
+        try {
+            store.saveMemories(userId, api.memories())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Settings fetches them again when it opens.
+        }
     }
 
     /** Runs again from the "can't reach Sanatan AI" screen. */

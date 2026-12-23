@@ -35,6 +35,7 @@ This is the native Android app for [Sanatan AI](https://github.com/thesanatanai/
 - **Sign in** with an email code (OTP) or with Google. Sessions are renewed with the API's rotating refresh token. The refresh token is stored encrypted with a key held in the Android Keystore, and the access token lives only in memory.
 - **Chat** with streamed replies and a Stop button, *Deep Think*, prompt enhancement, voice input (the phone's speech recogniser, in English or Hindi) and up to three attachments of 4 MB each (images, PDF, text).
 - **Chat history** grouped by day, with rename and delete.
+- **Local copy** of opened chats and of memories (SQLite). An opened chat appears at once and is then updated from the server; sending waits until that update succeeds. The first chat at launch always comes from the server. Signing out wipes the copy.
 - **Rich replies**: Markdown (headings, lists, tables, quotes, code with a copy button), **Mermaid diagrams** drawn on the device (tap one to zoom), **maths** (inline and display), code with **syntax colouring**, and Sanatan AI's own blocks: shlokas (`<gita>`), canvases, timelines, badges, meters and tap-to-send follow-up buttons.
 - **Settings**: name, language (saved on your account), theme, AI memories, update preferences, and sign out of this device or all devices.
 - **Calendar and Gita**: two buttons at the bottom of the chat drawer open [Sanatan Calendar](https://calendar.shivam.click) and the [Bhagavad Gita viewer](https://shivamsharma999.github.io/gita) in the browser.
@@ -73,7 +74,8 @@ Run through this once on an emulator or phone before a release:
 6. Attach an image and a PDF; try a 5 MB file (refused) and a fourth file (refused).
 7. Hindi: switch language in Settings; every screen and the keyboard voice input follow it.
 8. Sign out on all devices, then sign in again: no previous chats or memories show.
-9. Updates (release build only): install an older release APK, publish a newer **stable** release, then reopen the app. An update dialog appears; *Update now* downloads it and Android asks to install. Settings > Updates > *Check for updates* says you are up to date afterwards.
+9. Open a second chat, go back to the first, and switch: it appears at once with *Updating chat* and Send disabled until the update arrives. Turn on airplane mode and switch again: the stored chat shows, Send stays disabled, and *Try again* works once you are back online.
+10. Updates (release build only): install an older release APK, publish a newer **stable** release, then reopen the app. An update dialog appears; *Update now* downloads it and Android asks to install. Settings > Updates > *Check for updates* says you are up to date afterwards.
 
 ## Opening site links
 
@@ -204,7 +206,7 @@ The API address, Google client ID and site URL are set in the **Build signed rel
 ```
 app/src/main/java/com/sanatanai/android/
   core/    Markdown and custom-tag parser, partial JSON, SSE reader. Plain Kotlin, no Android classes.
-  data/    API client, session manager, encrypted token store, preferences, in-app updater.
+  data/    API client, session manager, encrypted token store, local chat database, preferences, in-app updater.
   ui/      Compose screens: welcome, sign-in, chat, settings, update dialog, and the reply renderer.
 ```
 
