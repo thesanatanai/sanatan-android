@@ -39,7 +39,7 @@ This is the native Android app for [Sanatan AI](https://github.com/thesanatanai/
 - **Rich replies**: Markdown (headings, lists, tables, quotes, code with a copy button), **Mermaid diagrams** drawn on the device (tap one to zoom), **maths** (inline and display), code with **syntax colouring**, and Sanatan AI's own blocks: shlokas (`<gita>`), canvases, timelines, badges, meters and tap-to-send follow-up buttons.
 - **Settings**: name, language (saved on your account), theme, AI memories, update preferences, and sign out of this device or all devices.
 - **Calendar and Gita**: two buttons at the bottom of the chat drawer open [Sanatan Calendar](https://calendar.shivam.click) and the [Bhagavad Gita viewer](https://shivamsharma999.github.io/gita) in the browser.
-- **Opens site links**: links to the chat page, `https://sanatan.shivam.click/app`, open this app, see [Opening site links](#opening-site-links).
+- **Opens site links**: links to the chat page, `https://sanatan.shivam.click/app`, open this app, and `/app/{id}` opens that chat, see [Opening site links](#opening-site-links).
 - **Automatic updates**: the app keeps itself on the latest stable GitHub release (see [Automatic updates](#automatic-updates)).
 
 **Not included yet:** the Panchang calendar and Gita viewer as native screens (they open in the browser), and in-app account deletion (the API has no endpoint for it yet, see [Google Play](#google-play)).
@@ -79,11 +79,11 @@ Run through this once on an emulator or phone before a release:
 
 ## Opening site links
 
-`MainActivity` has an `autoVerify` intent filter for `https://sanatan.shivam.click`, limited to the chat page (`/app`). The landing, sign-in, terms and privacy pages are left out on purpose: the app has no screen for them, and it opens the terms and privacy pages in the browser, so they would otherwise open the app again.
+`MainActivity` has an `autoVerify` intent filter for `https://sanatan.shivam.click`, limited to the chat page (`/app` and `/app/{id}`). A link to `/app/{id}` opens that chat (after sign-in, if you were signed out); if it is not one of your chats, the app says so and stays on your own. The landing, sign-in, terms and privacy pages are left out on purpose: the app has no screen for them, and it opens the terms and privacy pages in the browser, so they would otherwise open the app again.
 
 For Android to open these links without asking, the site must serve `/.well-known/assetlinks.json` naming this package and the SHA-256 fingerprint of the key the app is signed with. The website does this from its `ANDROID_CERT_SHA256` environment variable (the release key's fingerprint is built in as a default; comma-separated, add the Play App Signing key if the app is on Google Play). Get the fingerprint with `keytool -list -v -keystore <your keystore>`.
 
-Check it on a phone with `adb shell pm get-app-links com.sanatanai.android` (the domain should say `verified`) and `adb shell am start -a android.intent.action.VIEW -d https://sanatan.shivam.click/app`.
+Check it on a phone with `adb shell pm get-app-links com.sanatanai.android` (the domain should say `verified`) and `adb shell am start -a android.intent.action.VIEW -d https://sanatan.shivam.click/app`. Add a chat's id (`/app/{id}`) to check that the right chat opens.
 
 The website's *Open in app* button does not depend on this verification: it names the package directly.
 

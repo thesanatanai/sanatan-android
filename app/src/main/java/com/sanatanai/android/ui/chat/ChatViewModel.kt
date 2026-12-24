@@ -85,6 +85,8 @@ class ChatViewModel(
     private var loadJob: Job? = null
     private var streamGeneration = 0
     private var loadedFor: String? = null
+    /** A link's chat that is still waiting for the chat list. */
+    private var linkedChat: String? = null
     private val userId: String get() = loadedFor.orEmpty()
 
     init {
@@ -110,6 +112,7 @@ class ChatViewModel(
     private fun reset() {
         streamJob?.cancel()
         loadJob?.cancel()
+        linkedChat = null
         _state.value = ChatUiState(deepThink = prefs.deepThink.value)
     }
 
@@ -122,7 +125,8 @@ class ChatViewModel(
             try {
                 // The first chat always comes from the server; the stored copy is only used when opening a chat.
                 val chats = fetchChats()
-                val first = chats.firstOrNull()
+                // A link may ask for a chat other than the newest one.
+                val first = chats.firstOrNull { it.id == linkedChat } ?: chats.firstOrNull()
                 val detail = first?.let { api.chat(it.id) }
                 _state.update {
                     it.copy(
@@ -135,12 +139,41 @@ class ChatViewModel(
                         unavailable = false,
                     )
                 }
+                // Still waiting when it is not in this list, or the link arrived while this chat was loading.
+                val waiting = linkedChat
+                linkedChat = null
                 if (first != null && detail != null) store.saveMessages(userId, first.id, detail.messages)
+                if (waiting != null && waiting != first?.id) openLinkedChat(waiting)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 val notice = e.toNotice().let { if (it == Notice.Generic) Notice.LoadChats else it }
                 _state.update { it.copy(loading = false, loadError = notice) }
+            }
+        }
+    }
+
+    /** Opens the chat a link names, as soon as the chat list is there to find it in. */
+    fun openLinkedChat(id: String) {
+        val s = _state.value
+        if (s.loading || s.loadError != null) {
+            linkedChat = id
+            if (s.loadError != null) loadChats()
+            return
+        }
+        if (s.chats.any { it.id == id }) {
+            openChat(id)
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val chats = fetchChats() // it may have just been started on the website
+                _state.update { it.copy(chats = chats) }
+                if (chats.any { it.id == id }) openChat(id) else showNotice(Notice.ChatNotFound)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(notice = e.toNotice()) }
             }
         }
     }
