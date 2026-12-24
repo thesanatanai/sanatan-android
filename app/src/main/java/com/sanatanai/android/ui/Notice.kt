@@ -9,6 +9,7 @@ sealed interface Notice {
     data object RateLimited : Notice
     data object Generic : Notice
     data object LoadChats : Notice
+    data object ChatNotFound : Notice
     data object FileLimit : Notice
     data object FileUnsupported : Notice
     data object EnhanceEmpty : Notice
@@ -39,6 +40,7 @@ fun Notice.text(strings: Strings): String = when (this) {
     Notice.RateLimited -> strings.errorRateLimited
     Notice.Generic -> strings.errorGeneric
     Notice.LoadChats -> strings.errorLoadChats
+    Notice.ChatNotFound -> strings.errorChatNotFound
     Notice.FileLimit -> strings.fileLimit
     Notice.FileUnsupported -> strings.fileUnsupported
     Notice.EnhanceEmpty -> strings.enhanceEmpty

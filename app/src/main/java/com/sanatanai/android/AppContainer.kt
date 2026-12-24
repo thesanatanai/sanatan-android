@@ -16,6 +16,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
@@ -25,6 +26,9 @@ class AppContainer(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val prefs = Prefs(appContext)
+
+    /** The chat a tapped link asked for. It waits here, through sign-in if need be, until the chat screen takes it. */
+    val linkedChat = MutableStateFlow<String?>(null)
 
     // Replies are streamed, so the read timeout is long. The server sends a keep-alive every 15 seconds.
     private val http = ApiHttp(
