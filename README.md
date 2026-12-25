@@ -35,6 +35,7 @@ This is the native Android app for [Sanatan AI](https://github.com/thesanatanai/
 - **Sign in** with an email code (OTP) or with Google. Sessions are renewed with the API's rotating refresh token. The refresh token is stored encrypted with a key held in the Android Keystore, and the access token lives only in memory.
 - **Chat** with streamed replies and a Stop button, *Deep Think*, prompt enhancement, voice input (the phone's speech recogniser, in English or Hindi) and up to three attachments of 4 MB each (images, PDF, text).
 - **Chat history** grouped by day, with rename and delete.
+- **Export and import**: a chat's menu saves it, attachments included, as a `.sanatan.json` file, and *Import a chat* in the drawer adds such a file as a new chat. The same files work on the website.
 - **Local copy** of opened chats and of memories (SQLite). An opened chat appears at once and is then updated from the server; sending waits until that update succeeds. The first chat at launch always comes from the server. Signing out wipes the copy.
 - **Rich replies**: Markdown (headings, lists, tables, quotes, code with a copy button), **Mermaid diagrams** drawn on the device (tap one to zoom), **maths** (inline and display), code with **syntax colouring**, and Sanatan AI's own blocks: shlokas (`<gita>`), canvases, timelines, badges, meters and tap-to-send follow-up buttons.
 - **Settings**: name, language (saved on your account), theme, AI memories, update preferences, and sign out of this device or all devices.

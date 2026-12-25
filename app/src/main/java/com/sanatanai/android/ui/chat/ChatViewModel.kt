@@ -4,13 +4,16 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.sanatanai.android.core.StreamEvent
+import com.sanatanai.android.core.chatFileName
 import com.sanatanai.android.data.Attachment
 import com.sanatanai.android.data.AttachmentReader
 import com.sanatanai.android.data.ApiException
 import com.sanatanai.android.data.AttachmentResult
+import com.sanatanai.android.data.ChatFiles
 import com.sanatanai.android.data.ChatStore
 import com.sanatanai.android.data.ChatSummary
 import com.sanatanai.android.data.MAX_ATTACHMENTS
+import com.sanatanai.android.data.NetworkException
 import com.sanatanai.android.data.OutgoingMessage
 import com.sanatanai.android.data.Prefs
 import com.sanatanai.android.data.SanatanApi
@@ -64,6 +67,8 @@ data class ChatUiState(
     val enhancing: Boolean = false,
     val deepThink: Boolean = false,
     val pending: List<Attachment> = emptyList(),
+    /** An exported chat is ready: the screen asks where to save it, under this name. */
+    val exportName: String? = null,
     val notice: Notice? = null,
 ) {
     val currentTitle: String? get() = chats.firstOrNull { it.id == currentId }?.title
@@ -75,6 +80,7 @@ class ChatViewModel(
     private val prefs: Prefs,
     private val attachments: AttachmentReader,
     private val store: ChatStore,
+    private val files: ChatFiles,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ChatUiState(deepThink = prefs.deepThink.value))
@@ -87,6 +93,9 @@ class ChatViewModel(
     private var loadedFor: String? = null
     /** A link's chat that is still waiting for the chat list. */
     private var linkedChat: String? = null
+    /** The exported chat waiting for a place to be saved in. */
+    private var exported: String? = null
+    private var transferJob: Job? = null
     private val userId: String get() = loadedFor.orEmpty()
 
     init {
@@ -112,7 +121,9 @@ class ChatViewModel(
     private fun reset() {
         streamJob?.cancel()
         loadJob?.cancel()
+        transferJob?.cancel()
         linkedChat = null
+        exported = null
         _state.value = ChatUiState(deepThink = prefs.deepThink.value)
     }
 
@@ -310,6 +321,73 @@ class ChatViewModel(
         }
     }
 
+    // --- export and import -------------------------------------------------------------------
+
+    /** Fetches the chat first, so the person is only asked for a place when there is something to save. */
+    fun exportChat(id: String) {
+        if (transferJob?.isActive == true) return
+        val title = _state.value.chats.firstOrNull { it.id == id }?.title.orEmpty()
+        transferJob = viewModelScope.launch {
+            try {
+                exported = api.exportChat(id)
+                _state.update { it.copy(exportName = chatFileName(title)) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val empty = e is ApiException && e.code == "empty_chat"
+                showNotice(if (empty) Notice.NothingToExport else e.toNotice())
+            }
+        }
+    }
+
+    fun exportPickerOpened() {
+        _state.update { it.copy(exportName = null) }
+    }
+
+    /** [uri] is where the person chose to save, or null when they backed out. */
+    fun saveExport(uri: Uri?) {
+        val content = exported
+        exported = null
+        if (uri == null) return
+        viewModelScope.launch {
+            try {
+                // Null when the app was closed behind the picker: there is nothing to write any more.
+                files.write(uri, checkNotNull(content))
+                showNotice(Notice.ChatExported)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                files.discard(uri)
+                showNotice(Notice.ExportFailed)
+            }
+        }
+    }
+
+    /** Adds the chat in the file as a new chat and opens it. */
+    fun importChat(uri: Uri) {
+        if (transferJob?.isActive == true) return
+        transferJob = viewModelScope.launch {
+            try {
+                val file = files.read(uri) ?: return@launch showNotice(Notice.ChatFileTooLarge)
+                val id = api.importChat(file)
+                showNotice(Notice.ChatImported)
+                refreshChats()
+                openLinkedChat(id) // copes with the list still loading
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showNotice(
+                    when {
+                        e is ApiException && e.status == 400 -> Notice.InvalidChatFile
+                        e is ApiException && e.status == 413 -> Notice.ChatFileTooLarge
+                        e is ApiException || e is NetworkException -> e.toNotice()
+                        else -> Notice.ImportFailed // the file could not be read
+                    },
+                )
+            }
+        }
+    }
+
     /** The chat list from the server. Stored chats that are no longer on it are dropped. */
     private suspend fun fetchChats(): List<ChatSummary> =
         api.chats().also { chats -> store.keepChats(userId, chats.map { it.id }) }
@@ -432,7 +510,7 @@ class ChatViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                showNotice(if (e is com.sanatanai.android.data.NetworkException) Notice.Offline else Notice.EnhanceFailed)
+                showNotice(if (e is NetworkException) Notice.Offline else Notice.EnhanceFailed)
             } finally {
                 _state.update { it.copy(enhancing = false) }
             }

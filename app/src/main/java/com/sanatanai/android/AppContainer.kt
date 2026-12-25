@@ -3,6 +3,7 @@ package com.sanatanai.android
 import android.content.Context
 import com.sanatanai.android.data.ApiHttp
 import com.sanatanai.android.data.AttachmentReader
+import com.sanatanai.android.data.ChatFiles
 import com.sanatanai.android.data.Prefs
 import com.sanatanai.android.data.RemoteAuthApi
 import com.sanatanai.android.data.SanatanApi
@@ -43,6 +44,7 @@ class AppContainer(context: Context) {
     val session = SessionManager(RemoteAuthApi(http), TokenVault(appContext))
     val api = SanatanApi(http, session)
     val attachments = AttachmentReader(appContext.contentResolver)
+    val chatFiles = ChatFiles(appContext.contentResolver)
     val store = SqliteChatStore(appContext) { (session.state.value as? SessionState.SignedIn)?.user?.id }
 
     // GitHub gets its own client so nothing meant for the Sanatan AI API (such as a login token) can ever reach it.

@@ -72,6 +72,8 @@ fun ChatDrawer(
     onOpenChat: (String) -> Unit,
     onRename: (String, String) -> Unit,
     onDelete: (String) -> Unit,
+    onExport: (String) -> Unit,
+    onImport: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val strings = LocalStrings.current
@@ -103,6 +105,13 @@ fun ChatDrawer(
             Spacer(Modifier.width(8.dp))
             Text(strings.newChat, style = MaterialTheme.typography.labelLarge)
         }
+        TextButton(
+            onClick = onImport,
+            shape = MaterialTheme.shapes.small,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 44.dp),
+        ) {
+            Text(strings.importChat, style = MaterialTheme.typography.labelLarge)
+        }
 
         LazyColumn(Modifier.weight(1f).padding(top = 8.dp)) {
             HistoryGroup.entries.forEach { group ->
@@ -128,6 +137,7 @@ fun ChatDrawer(
                             onClick = { onOpenChat(chat.id) },
                             onRename = { renaming = chat },
                             onDelete = { deleting = chat },
+                            onExport = { onExport(chat.id) },
                         )
                     }
                 }
@@ -229,6 +239,7 @@ private fun ChatRow(
     onClick: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
+    onExport: () -> Unit,
 ) {
     val strings = LocalStrings.current
     var menu by remember { mutableStateOf(false) }
@@ -262,6 +273,7 @@ private fun ChatRow(
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text(strings.renameChat) }, onClick = { menu = false; onRename() })
+                    DropdownMenuItem(text = { Text(strings.exportChat) }, onClick = { menu = false; onExport() })
                     DropdownMenuItem(text = { Text(strings.deleteChat) }, onClick = { menu = false; onDelete() })
                 }
             }

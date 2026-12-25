@@ -10,6 +10,13 @@ sealed interface Notice {
     data object Generic : Notice
     data object LoadChats : Notice
     data object ChatNotFound : Notice
+    data object ChatExported : Notice
+    data object NothingToExport : Notice
+    data object ExportFailed : Notice
+    data object ChatImported : Notice
+    data object InvalidChatFile : Notice
+    data object ChatFileTooLarge : Notice
+    data object ImportFailed : Notice
     data object FileLimit : Notice
     data object FileUnsupported : Notice
     data object EnhanceEmpty : Notice
@@ -41,6 +48,13 @@ fun Notice.text(strings: Strings): String = when (this) {
     Notice.Generic -> strings.errorGeneric
     Notice.LoadChats -> strings.errorLoadChats
     Notice.ChatNotFound -> strings.errorChatNotFound
+    Notice.ChatExported -> strings.chatExported
+    Notice.NothingToExport -> strings.nothingToExport
+    Notice.ExportFailed -> strings.exportFailed
+    Notice.ChatImported -> strings.chatImported
+    Notice.InvalidChatFile -> strings.invalidChatFile
+    Notice.ChatFileTooLarge -> strings.chatFileTooLarge
+    Notice.ImportFailed -> strings.importFailed
     Notice.FileLimit -> strings.fileLimit
     Notice.FileUnsupported -> strings.fileUnsupported
     Notice.EnhanceEmpty -> strings.enhanceEmpty

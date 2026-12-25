@@ -98,6 +98,16 @@ class SanatanApi(private val http: ApiHttp, private val session: SessionManager)
         send("DELETE", "v1", "chats", id)
     }
 
+    /** The chat as a chat file, ready to be saved. */
+    suspend fun exportChat(id: String): String =
+        send("GET", "v1", "chats", id, "export") ?: throw NetworkException()
+
+    /** Makes a new chat from a chat file and returns its id. The server checks what is in it. */
+    suspend fun importChat(file: ByteArray): String = authorized { token ->
+        val request = http.request(http.url("v1", "chats", "import"), token = token).json("POST", file).build()
+        parseObject(http.body(request)).str("id")
+    }
+
     // --- AI --------------------------------------------------------------------------------
 
     suspend fun titleFor(chatId: String, firstMessage: String): String =

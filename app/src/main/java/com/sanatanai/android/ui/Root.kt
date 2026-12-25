@@ -95,7 +95,14 @@ private fun SignedInHost(container: AppContainer, user: User, language: String) 
     val chat: ChatViewModel = viewModel(
         factory = viewModelFactory {
             initializer {
-                ChatViewModel(container.api, container.session, container.prefs, container.attachments, container.store)
+                ChatViewModel(
+                    container.api,
+                    container.session,
+                    container.prefs,
+                    container.attachments,
+                    container.store,
+                    container.chatFiles,
+                )
             }
         },
     )

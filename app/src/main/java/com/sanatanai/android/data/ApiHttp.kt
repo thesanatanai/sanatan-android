@@ -59,6 +59,10 @@ class ApiHttp(baseUrl: String, val client: OkHttpClient) {
 fun Request.Builder.json(method: String, body: JSONObject? = null): Request.Builder =
     method(method, (body ?: JSONObject()).toString().toRequestBody(JSON_TYPE))
 
+/** A body that is JSON already, such as a chat file read from disk. */
+fun Request.Builder.json(method: String, body: ByteArray): Request.Builder =
+    method(method, body.toRequestBody(JSON_TYPE))
+
 /** Reads the API's `{ "error": "...", "code": "..." }` answer. */
 internal fun apiError(status: Int, body: String): ApiException {
     val obj = parsePartialJson(body) as? Json.Obj

@@ -90,6 +90,27 @@ fun ChatScreen(
         if (uris.isNotEmpty()) vm.addAttachments(uris)
     }
 
+    // "*/*": file managers disagree about the type of a .json file, and the server checks the content.
+    val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.importChat(uri)
+    }
+    val exportPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+        vm::saveExport,
+    )
+
+    state.exportName?.let { name ->
+        LaunchedEffect(name) {
+            try {
+                exportPicker.launch(name)
+            } catch (e: ActivityNotFoundException) {
+                vm.saveExport(null)
+                vm.showNotice(Notice.ExportFailed)
+            }
+            vm.exportPickerOpened()
+        }
+    }
+
     fun startVoice() {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -118,6 +139,18 @@ fun ChatScreen(
                 },
                 onRename = vm::renameChat,
                 onDelete = vm::deleteChat,
+                onExport = {
+                    vm.exportChat(it)
+                    scope.launch { drawerState.close() }
+                },
+                onImport = {
+                    scope.launch { drawerState.close() }
+                    try {
+                        importPicker.launch(arrayOf("*/*"))
+                    } catch (e: ActivityNotFoundException) {
+                        vm.showNotice(Notice.ImportFailed)
+                    }
+                },
                 onOpenSettings = {
                     scope.launch { drawerState.close() }
                     onOpenSettings()
