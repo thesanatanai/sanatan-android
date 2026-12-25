@@ -90,12 +90,13 @@ fun ChatScreen(
         if (uris.isNotEmpty()) vm.addAttachments(uris)
     }
 
-    // "*/*": file managers disagree about the type of a .json file, and the server checks the content.
+    // "*/*": Android has no type of its own for a .sanatan file, and the server checks the content.
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.importChat(uri)
     }
+    // Not "application/zip": the file picker would add ".zip" to the name.
     val exportPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json"),
+        ActivityResultContracts.CreateDocument("application/octet-stream"),
         vm::saveExport,
     )
 

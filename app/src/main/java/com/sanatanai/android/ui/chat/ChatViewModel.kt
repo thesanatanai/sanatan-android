@@ -94,7 +94,7 @@ class ChatViewModel(
     /** A link's chat that is still waiting for the chat list. */
     private var linkedChat: String? = null
     /** The exported chat waiting for a place to be saved in. */
-    private var exported: String? = null
+    private var exported: ByteArray? = null
     private var transferJob: Job? = null
     private val userId: String get() = loadedFor.orEmpty()
 

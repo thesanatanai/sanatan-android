@@ -22,6 +22,7 @@ import okhttp3.Response
 import org.json.JSONObject
 
 private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
+private val ZIP_TYPE = "application/zip".toMediaType()
 
 /** A thin layer over OkHttp: builds requests for the Sanatan AI API and turns failures into typed errors. */
 class ApiHttp(baseUrl: String, val client: OkHttpClient) {
@@ -43,15 +44,18 @@ class ApiHttp(baseUrl: String, val client: OkHttpClient) {
         }
 
     /** Sends [request] and returns the response body, or null when it is empty (such as `204`). */
-    suspend fun body(request: Request): String? = client.newCall(request).await().use { response ->
+    suspend fun body(request: Request): String? = bytes(request).decodeToString().ifBlank { null }
+
+    /** Like [body], for an answer that is a file rather than text. */
+    suspend fun bytes(request: Request): ByteArray = client.newCall(request).await().use { response ->
         withContext(Dispatchers.IO) {
-            val text = try {
-                response.body?.string().orEmpty()
+            val bytes = try {
+                response.body?.bytes() ?: ByteArray(0)
             } catch (e: IOException) {
                 throw NetworkException(e)
             }
-            if (!response.isSuccessful) throw apiError(response.code, text)
-            text.ifBlank { null }
+            if (!response.isSuccessful) throw apiError(response.code, bytes.decodeToString())
+            bytes
         }
     }
 }
@@ -59,9 +63,8 @@ class ApiHttp(baseUrl: String, val client: OkHttpClient) {
 fun Request.Builder.json(method: String, body: JSONObject? = null): Request.Builder =
     method(method, (body ?: JSONObject()).toString().toRequestBody(JSON_TYPE))
 
-/** A body that is JSON already, such as a chat file read from disk. */
-fun Request.Builder.json(method: String, body: ByteArray): Request.Builder =
-    method(method, body.toRequestBody(JSON_TYPE))
+/** Posts the bytes of a `.sanatan` chat file, which is a ZIP archive. */
+fun Request.Builder.chatFile(file: ByteArray): Request.Builder = post(file.toRequestBody(ZIP_TYPE))
 
 /** Reads the API's `{ "error": "...", "code": "..." }` answer. */
 internal fun apiError(status: Int, body: String): ApiException {

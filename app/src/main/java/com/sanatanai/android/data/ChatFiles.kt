@@ -30,10 +30,10 @@ class ChatFiles(private val resolver: ContentResolver) {
         }
     }
 
-    suspend fun write(uri: Uri, content: String) = withContext(Dispatchers.IO) {
+    suspend fun write(uri: Uri, content: ByteArray) = withContext(Dispatchers.IO) {
         // "wt" empties a file that is being replaced.
         val output = resolver.openOutputStream(uri, "wt") ?: throw IOException("Cannot open $uri")
-        output.use { it.write(content.toByteArray()) }
+        output.use { it.write(content) }
     }
 
     /** Removes a file the picker created that nothing could be written to. */

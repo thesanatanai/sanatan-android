@@ -10,5 +10,5 @@ fun chatFileName(title: String): String {
     // Cut by code points, so an emoji is never halved.
     val end = if (clean.codePointCount(0, clean.length) > MAX_NAME) clean.offsetByCodePoints(0, MAX_NAME) else clean.length
     val name = clean.substring(0, end).trimEnd('.', ' ')
-    return "${name.ifEmpty { "chat" }}.sanatan.json"
+    return "${name.ifEmpty { "chat" }}.sanatan"
 }
