@@ -194,7 +194,7 @@ fun ChatScreen(
                                 Icon(Icons.Filled.Search, contentDescription = strings.searchChat)
                             }
                         }
-                        IconButton(onClick = vm::newChat) {
+                        IconButton(onClick = vm::newChat, enabled = !state.offline) {
                             Icon(Icons.Filled.Add, contentDescription = strings.newChat)
                         }
                     },
@@ -214,7 +214,10 @@ fun ChatScreen(
                         state.loading -> CenteredSpinner()
                         state.loadError != null -> LoadFailed(state.loadError!!.text(strings), onRetry = vm::loadChats)
                         state.loadingMessages -> CenteredSpinner()
-                        state.unavailable -> LoadFailed(strings.chatUpdateFailed, onRetry = vm::retryUpdate)
+                        state.unavailable -> LoadFailed(
+                            if (state.offline) strings.chatNotSaved else strings.chatUpdateFailed,
+                            onRetry = vm::retryUpdate,
+                        )
                         state.messages.isEmpty() -> EmptyChat(
                             name = user.name.trim().substringBefore(' ').ifBlank { strings.guestName },
                             onPrompt = { vm.send(it) },
@@ -224,7 +227,9 @@ fun ChatScreen(
                     }
                 }
                 if (!state.loading && state.loadError == null) {
-                    if (state.sync != ChatSync.UpToDate && !state.loadingMessages && !state.unavailable) {
+                    if (state.offline) {
+                        OfflineStatus(onRetry = vm::retryUpdate)
+                    } else if (state.sync != ChatSync.UpToDate && !state.loadingMessages && !state.unavailable) {
                         SyncStatus(failed = state.sync == ChatSync.Failed, onRetry = vm::retryUpdate)
                     }
                     suggestion?.let { better ->
@@ -241,7 +246,7 @@ fun ChatScreen(
                         draft = draft,
                         onDraft = { draft = it },
                         sending = state.sending,
-                        locked = state.sync != ChatSync.UpToDate,
+                        locked = state.offline || state.sync != ChatSync.UpToDate,
                         enhancing = state.enhancing,
                         deepThink = state.deepThink,
                         pending = state.pending,
@@ -309,6 +314,23 @@ private fun PromptSuggestion(text: String, onUse: () -> Unit, onDismiss: () -> U
             TextButton(onClick = onDismiss) { Text(strings.dismiss) }
             TextButton(onClick = onUse) { Text(strings.useSuggestion) }
         }
+    }
+}
+
+@Composable
+private fun OfflineStatus(onRetry: () -> Unit) {
+    val strings = LocalStrings.current
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(horizontal = 24.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            strings.offlineReadOnly,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onRetry) { Text(strings.retry) }
     }
 }
 

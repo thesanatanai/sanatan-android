@@ -17,7 +17,10 @@ private fun tokens(n: Int, expiresIn: Long = 900) = AuthTokens("access-$n", expi
 private class MemoryStore(var token: String? = null) : RefreshTokenStore {
     override fun read() = token
     override fun write(token: String) { this.token = token }
-    override fun clear() { token = null }
+    override fun clear() { token = null; profile = null }
+    var profile: User? = null
+    override fun readProfile() = profile
+    override fun writeProfile(user: User) { profile = user }
 }
 
 private class FakeAuthApi : AuthApi {
@@ -89,6 +92,23 @@ class SessionManagerTest {
             assertEquals(SessionState.Unavailable, m.state.value)
             assertEquals("refresh-0", store.token)
         }
+    }
+
+    @Test
+    fun withAStoredProfileAnUnreachableApiOpensOfflineUntilItAnswers() = runBlocking {
+        store.token = "refresh-0"
+        store.profile = ANA
+        api.onRefresh = { throw NetworkException() }
+        val m = manager()
+        m.restore()
+        assertEquals(SessionState.SignedIn(ANA, offline = true), m.state.value)
+        m.reconnect()
+        assertEquals(SessionState.SignedIn(ANA, offline = true), m.state.value)
+        api.onRefresh = { tokens(2) }
+        m.reconnect()
+        assertEquals(SessionState.SignedIn(ANA), m.state.value)
+        m.signOut()
+        assertNull(store.profile)
     }
 
     @Test

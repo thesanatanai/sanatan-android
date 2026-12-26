@@ -102,6 +102,7 @@ private fun SignedInHost(container: AppContainer, user: User, language: String) 
                     container.attachments,
                     container.store,
                     container.chatFiles,
+                    container.connectivity.online,
                 )
             }
         },

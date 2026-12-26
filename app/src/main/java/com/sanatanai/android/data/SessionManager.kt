@@ -23,7 +23,13 @@ interface AuthApi {
 interface RefreshTokenStore {
     fun read(): String?
     fun write(token: String)
+
+    /** Forgets the token and the profile. */
     fun clear()
+
+    /** Who the session belongs to, so the app can open offline. Memories are not part of it. */
+    fun readProfile(): User?
+    fun writeProfile(user: User)
 }
 
 sealed interface SessionState {
@@ -33,7 +39,8 @@ sealed interface SessionState {
 
     /** There is a saved session but the API could not be reached. The token is kept. */
     data object Unavailable : SessionState
-    data class SignedIn(val user: User) : SessionState
+    /** [offline]: the saved session could not be renewed yet, and [user] is the stored profile. */
+    data class SignedIn(val user: User, val offline: Boolean = false) : SessionState
 }
 
 /**
@@ -74,7 +81,21 @@ class SessionManager(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            _state.value = SessionState.Unavailable
+            // The session is kept. With a stored profile, saved chats can be read meanwhile.
+            val profile = store.readProfile()
+            _state.value = if (profile == null) SessionState.Unavailable else SessionState.SignedIn(profile, offline = true)
+        }
+    }
+
+    /** Tries to renew a session that was opened offline. It stays offline when that fails again. */
+    suspend fun reconnect() {
+        if ((_state.value as? SessionState.SignedIn)?.offline != true) return
+        try {
+            lock.withLock { refreshLocked() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Still unreachable, or refused, in which case refreshLocked has signed out.
         }
     }
 
@@ -109,7 +130,9 @@ class SessionManager(
 
     /** Keeps the signed-in state in step with edits made in settings. */
     fun updateUser(user: User) {
-        if (_state.value is SessionState.SignedIn) _state.value = SessionState.SignedIn(user)
+        val current = _state.value as? SessionState.SignedIn ?: return
+        store.writeProfile(user)
+        _state.value = current.copy(user = user)
     }
 
     suspend fun signOut(everywhere: Boolean = false) {
@@ -136,6 +159,7 @@ class SessionManager(
 
     private fun accept(tokens: AuthTokens) {
         store.write(tokens.refreshToken) // the old one is spent: save the new one first
+        store.writeProfile(tokens.user)
         accessToken = tokens.accessToken
         expiresAt = now() + maxOf(0L, tokens.expiresInSeconds * 1000 - EXPIRY_MARGIN_MS)
     }
@@ -157,7 +181,13 @@ class SessionManager(
                 throw SessionExpiredException()
             }
             try {
-                return api.refresh(refreshToken).also { accept(it) }
+                val tokens = api.refresh(refreshToken)
+                accept(tokens)
+                // Any renewal that gets through ends the offline state.
+                if ((_state.value as? SessionState.SignedIn)?.offline == true) {
+                    _state.value = SessionState.SignedIn(tokens.user)
+                }
+                return tokens
             } catch (e: ApiException) {
                 if (e.code == "refresh_race") {
                     // Another renewal won. Its newer token is now saved: try again with that one.

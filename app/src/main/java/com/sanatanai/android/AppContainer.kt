@@ -4,6 +4,7 @@ import android.content.Context
 import com.sanatanai.android.data.ApiHttp
 import com.sanatanai.android.data.AttachmentReader
 import com.sanatanai.android.data.ChatFiles
+import com.sanatanai.android.data.Connectivity
 import com.sanatanai.android.data.Prefs
 import com.sanatanai.android.data.RemoteAuthApi
 import com.sanatanai.android.data.SanatanApi
@@ -43,6 +44,7 @@ class AppContainer(context: Context) {
 
     val session = SessionManager(RemoteAuthApi(http), TokenVault(appContext))
     val api = SanatanApi(http, session)
+    val connectivity = Connectivity(appContext)
     val attachments = AttachmentReader(appContext.contentResolver)
     val chatFiles = ChatFiles(appContext.contentResolver)
     val store = SqliteChatStore(appContext) { (session.state.value as? SessionState.SignedIn)?.user?.id }
@@ -73,7 +75,7 @@ class AppContainer(context: Context) {
                     synced = null
                     store.clear()
                 }
-                is SessionState.SignedIn -> if (synced != state.user.id) {
+                is SessionState.SignedIn -> if (!state.offline && synced != state.user.id) {
                     synced = state.user.id
                     scope.launch { syncMemories(state.user.id) }
                 }

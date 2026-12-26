@@ -99,6 +99,8 @@ data class Strings(
     val promptSuggestion: String,
     val useSuggestion: String,
     val dismiss: String,
+    val offlineReadOnly: String,
+    val chatNotSaved: String,
     val voiceUnavailable: String,
 
     val settingsTitle: String,
@@ -247,6 +249,8 @@ val EnglishStrings = Strings(
     promptSuggestion = "Suggested prompt",
     useSuggestion = "Use it",
     dismiss = "Dismiss",
+    offlineReadOnly = "You're offline. Saved chats are read-only.",
+    chatNotSaved = "This chat isn't saved on this device. Connect to open it.",
     voiceUnavailable = "Voice input is not available on this device",
 
     settingsTitle = "Settings",
@@ -395,6 +399,8 @@ val HindiStrings = Strings(
     promptSuggestion = "सुझाया गया प्रॉम्प्ट",
     useSuggestion = "इसे लगाएँ",
     dismiss = "हटाएँ",
+    offlineReadOnly = "आप ऑफ़लाइन हैं। सहेजी गई चैट केवल पढ़ी जा सकती हैं।",
+    chatNotSaved = "यह चैट इस डिवाइस पर सहेजी नहीं गई है। खोलने के लिए इंटरनेट से जुड़ें।",
     voiceUnavailable = "इस उपकरण पर वॉइस इनपुट उपलब्ध नहीं है",
 
     settingsTitle = "सेटिंग्स",

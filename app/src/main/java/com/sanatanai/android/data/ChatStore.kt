@@ -8,6 +8,11 @@ package com.sanatanai.android.data
  * there is no copy, and the app carries on with the network.
  */
 interface ChatStore {
+    /** The chat list as the server last gave it: titles and times. Empty when it was never stored. */
+    suspend fun chats(userId: String): List<ChatSummary>
+
+    suspend fun saveChats(userId: String, chats: List<ChatSummary>)
+
     /** The stored messages of a chat, or null when this chat was never stored. */
     suspend fun messages(userId: String, chatId: String): List<StoredMessage>?
 

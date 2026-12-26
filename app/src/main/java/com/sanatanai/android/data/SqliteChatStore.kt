@@ -21,6 +21,41 @@ class SqliteChatStore(context: Context, private val activeUser: () -> String?) :
     // One thing at a time, in the order asked for.
     private val dispatcher = Dispatchers.IO.limitedParallelism(1)
 
+    override suspend fun chats(userId: String): List<ChatSummary> = read {
+        query(
+            "chat_list",
+            arrayOf("id", "title", "time"),
+            "owner = ?",
+            arrayOf(userId),
+            null,
+            null,
+            "position",
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    add(ChatSummary(cursor.getString(0), cursor.getString(1), cursor.getLong(2)))
+                }
+            }
+        }
+    }.orEmpty()
+
+    override suspend fun saveChats(userId: String, chats: List<ChatSummary>) = write(userId) {
+        delete("chat_list", "owner = ?", arrayOf(userId))
+        chats.forEachIndexed { index, chat ->
+            insertOrThrow(
+                "chat_list",
+                null,
+                ContentValues().apply {
+                    put("owner", userId)
+                    put("id", chat.id)
+                    put("title", chat.title)
+                    put("time", chat.timestamp)
+                    put("position", index)
+                },
+            )
+        }
+    }
+
     override suspend fun messages(userId: String, chatId: String): List<StoredMessage>? = read {
         if (!isStored(userId, chatId)) return@read null
         query(
@@ -89,6 +124,7 @@ class SqliteChatStore(context: Context, private val activeUser: () -> String?) :
                     delete("messages", null, null)
                     delete("chats", null, null)
                     delete("memories", null, null)
+                    delete("chat_list", null, null)
                 }
             }
         }
@@ -153,7 +189,7 @@ class SqliteChatStore(context: Context, private val activeUser: () -> String?) :
         put("id", chatId)
     }
 
-    private class Helper(context: Context) : SQLiteOpenHelper(context, "chats.db", null, 1) {
+    private class Helper(context: Context) : SQLiteOpenHelper(context, "chats.db", null, 2) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE chats (owner TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (owner, id))")
             db.execSQL(
@@ -162,6 +198,10 @@ class SqliteChatStore(context: Context, private val activeUser: () -> String?) :
                     "PRIMARY KEY (owner, chat_id, position))",
             )
             db.execSQL("CREATE TABLE memories (owner TEXT PRIMARY KEY NOT NULL, items TEXT NOT NULL)")
+            db.execSQL(
+                "CREATE TABLE chat_list (owner TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, " +
+                    "time INTEGER NOT NULL, position INTEGER NOT NULL, PRIMARY KEY (owner, id))",
+            )
         }
 
         // Everything here can be fetched again, so a new schema simply starts over.
@@ -169,6 +209,7 @@ class SqliteChatStore(context: Context, private val activeUser: () -> String?) :
             db.execSQL("DROP TABLE IF EXISTS messages")
             db.execSQL("DROP TABLE IF EXISTS chats")
             db.execSQL("DROP TABLE IF EXISTS memories")
+            db.execSQL("DROP TABLE IF EXISTS chat_list")
             onCreate(db)
         }
     }

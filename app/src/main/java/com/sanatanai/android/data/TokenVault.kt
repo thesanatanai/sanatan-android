@@ -10,6 +10,8 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import org.json.JSONException
+import org.json.JSONObject
 
 /**
  * Keeps the refresh token on the device, encrypted with an AES-GCM key that lives in the Android
@@ -19,8 +21,10 @@ class TokenVault(context: Context) : RefreshTokenStore {
     private val prefs = context.applicationContext.getSharedPreferences("session", Context.MODE_PRIVATE)
 
     @Synchronized
-    override fun read(): String? {
-        val stored = prefs.getString(KEY, null) ?: return null
+    override fun read(): String? = readSecret(KEY)
+
+    private fun readSecret(key: String): String? {
+        val stored = prefs.getString(key, null) ?: return null
         return try {
             decrypt(Base64.decode(stored, Base64.NO_WRAP))
         } catch (e: GeneralSecurityException) {
@@ -33,18 +37,49 @@ class TokenVault(context: Context) : RefreshTokenStore {
     }
 
     @Synchronized
-    override fun write(token: String) {
+    override fun write(token: String) = writeSecret(KEY, token)
+
+    private fun writeSecret(key: String, value: String) {
         try {
-            prefs.edit().putString(KEY, Base64.encodeToString(encrypt(token), Base64.NO_WRAP)).commit()
+            prefs.edit().putString(key, Base64.encodeToString(encrypt(value), Base64.NO_WRAP)).commit()
         } catch (e: GeneralSecurityException) {
             // Without a working keystore the session simply will not survive a restart.
-            prefs.edit().remove(KEY).commit()
+            prefs.edit().remove(key).commit()
         }
     }
 
     @Synchronized
+    override fun readProfile(): User? {
+        val stored = readSecret(PROFILE) ?: return null
+        return try {
+            val json = JSONObject(stored)
+            User(
+                id = json.getString("id"),
+                name = json.getString("name"),
+                email = json.getString("email"),
+                picture = json.getString("picture"),
+                locale = json.getString("locale"),
+                memories = emptyList(),
+            )
+        } catch (e: JSONException) {
+            null
+        }
+    }
+
+    @Synchronized
+    override fun writeProfile(user: User) {
+        val json = JSONObject()
+            .put("id", user.id)
+            .put("name", user.name)
+            .put("email", user.email)
+            .put("picture", user.picture)
+            .put("locale", user.locale)
+        writeSecret(PROFILE, json.toString())
+    }
+
+    @Synchronized
     override fun clear() {
-        prefs.edit().remove(KEY).commit()
+        prefs.edit().remove(KEY).remove(PROFILE).commit()
     }
 
     private fun secretKey(): SecretKey {
@@ -75,6 +110,7 @@ class TokenVault(context: Context) : RefreshTokenStore {
 
     private companion object {
         const val KEY = "refresh_token"
+        const val PROFILE = "profile"
         const val ALIAS = "sanatan_ai_refresh_token"
         const val ANDROID_KEYSTORE = "AndroidKeyStore"
         const val TRANSFORMATION = "AES/GCM/NoPadding"

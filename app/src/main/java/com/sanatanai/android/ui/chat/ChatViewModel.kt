@@ -67,6 +67,8 @@ data class ChatUiState(
     val enhancing: Boolean = false,
     val deepThink: Boolean = false,
     val pending: List<Attachment> = emptyList(),
+    /** No connection to the server: stored chats can be read, nothing can be changed. */
+    val offline: Boolean = false,
     /** An exported chat is ready: the screen asks where to save it, under this name. */
     val exportName: String? = null,
     val notice: Notice? = null,
@@ -81,6 +83,7 @@ class ChatViewModel(
     private val attachments: AttachmentReader,
     private val store: ChatStore,
     private val files: ChatFiles,
+    private val online: StateFlow<Boolean>,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ChatUiState(deepThink = prefs.deepThink.value))
@@ -96,6 +99,7 @@ class ChatViewModel(
     /** The exported chat waiting for a place to be saved in. */
     private var exported: ByteArray? = null
     private var transferJob: Job? = null
+    private var reconnectJob: Job? = null
     private val userId: String get() = loadedFor.orEmpty()
 
     init {
@@ -116,12 +120,29 @@ class ChatViewModel(
                 }
             }
         }
+        viewModelScope.launch {
+            online.collect { connected ->
+                if (loadedFor == null) return@collect
+                if (!connected) _state.update { it.copy(offline = true) } else if (_state.value.offline) reconnect()
+            }
+        }
+    }
+
+    private fun sessionOffline() = (session.state.value as? SessionState.SignedIn)?.offline == true
+
+    private fun isOffline() = !online.value || sessionOffline()
+
+    /** Says why nothing can be changed, and returns true, while offline. */
+    private fun refuseOffline(): Boolean {
+        if (_state.value.offline) showNotice(Notice.Offline)
+        return _state.value.offline
     }
 
     private fun reset() {
         streamJob?.cancel()
         loadJob?.cancel()
         transferJob?.cancel()
+        reconnectJob?.cancel()
         linkedChat = null
         exported = null
         _state.value = ChatUiState(deepThink = prefs.deepThink.value)
@@ -133,8 +154,9 @@ class ChatViewModel(
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             _state.update { it.copy(loading = true, loadError = null) }
+            if (isOffline()) return@launch showStored()
             try {
-                // The first chat always comes from the server; the stored copy is only used when opening a chat.
+                // While connected, the first chat always comes from the server.
                 val chats = fetchChats()
                 // A link may ask for a chat other than the newest one.
                 val first = chats.firstOrNull { it.id == linkedChat } ?: chats.firstOrNull()
@@ -148,6 +170,7 @@ class ChatViewModel(
                         loadingMessages = false,
                         sync = ChatSync.UpToDate,
                         unavailable = false,
+                        offline = false,
                     )
                 }
                 // Still waiting when it is not in this list, or the link arrived while this chat was loading.
@@ -158,8 +181,51 @@ class ChatViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (e is NetworkException && store.chats(userId).isNotEmpty()) return@launch showStored()
                 val notice = e.toNotice().let { if (it == Notice.Generic) Notice.LoadChats else it }
                 _state.update { it.copy(loading = false, loadError = notice) }
+            }
+        }
+    }
+
+    /** The stored copy, to read while the server cannot be reached. */
+    private suspend fun showStored() {
+        val chats = store.chats(userId)
+        val first = chats.firstOrNull { it.id == linkedChat } ?: chats.firstOrNull()
+        linkedChat = null
+        val messages = first?.let { store.messages(userId, it.id) }
+        _state.update {
+            it.copy(
+                loading = false,
+                loadError = null,
+                offline = true,
+                chats = chats,
+                currentId = first?.id,
+                messages = messages?.toUi().orEmpty(),
+                loadingMessages = false,
+                sync = ChatSync.Failed,
+                unavailable = first != null && messages == null,
+                sending = false,
+            )
+        }
+    }
+
+    /** Leaves the offline view when the server answers again, keeping the open chat open. */
+    private fun reconnect() {
+        if (!online.value || loadedFor == null || reconnectJob?.isActive == true) return
+        reconnectJob = viewModelScope.launch {
+            session.reconnect()
+            if (sessionOffline() || loadedFor == null) return@launch
+            if (_state.value.currentId == null || _state.value.loadError != null) return@launch loadChats()
+            try {
+                val chats = fetchChats()
+                _state.update { it.copy(chats = chats, offline = false) }
+                val id = _state.value.currentId
+                if (chats.any { it.id == id }) retryUpdate() else chats.firstOrNull()?.let { openChat(it.id) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(notice = e.toNotice()) }
             }
         }
     }
@@ -213,12 +279,17 @@ class ChatViewModel(
             if (stored != null) {
                 _state.update { if (it.currentId == id) it.copy(messages = stored.toUi(), loadingMessages = false) else it }
             }
-            updateFromServer(id)
+            if (!_state.value.offline) return@launch updateFromServer(id)
+            _state.update {
+                if (it.currentId != id) return@update it
+                it.copy(loadingMessages = false, sync = ChatSync.Failed, unavailable = stored == null)
+            }
         }
     }
 
     fun retryUpdate() {
         val s = _state.value
+        if (s.offline) return reconnect()
         val id = s.currentId ?: return
         if (s.sync != ChatSync.Failed) return
         _state.update { it.copy(sync = ChatSync.Updating, loadingMessages = it.unavailable, unavailable = false) }
@@ -234,6 +305,8 @@ class ChatViewModel(
                     messages = detail.messages.toUi(shown = it.messages),
                     loadingMessages = false,
                     sync = ChatSync.UpToDate,
+                    unavailable = false,
+                    offline = false,
                 )
             }
             store.saveMessages(userId, id, detail.messages)
@@ -257,6 +330,7 @@ class ChatViewModel(
     }
 
     fun newChat() {
+        if (refuseOffline()) return
         val s = _state.value
         // Already looking at an empty chat, and the server has confirmed it is empty.
         if (s.currentId != null && s.messages.isEmpty() && s.sync == ChatSync.UpToDate) return
@@ -290,6 +364,7 @@ class ChatViewModel(
     }
 
     fun deleteChat(id: String) {
+        if (refuseOffline()) return
         viewModelScope.launch {
             try {
                 api.deleteChat(id)
@@ -308,11 +383,12 @@ class ChatViewModel(
 
     fun renameChat(id: String, title: String) {
         val clean = title.trim()
-        if (clean.isEmpty()) return
+        if (clean.isEmpty() || refuseOffline()) return
         viewModelScope.launch {
             try {
                 api.renameChat(id, clean)
                 _state.update { s -> s.copy(chats = s.chats.map { if (it.id == id) it.copy(title = clean) else it }) }
+                store.saveChats(userId, _state.value.chats)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -325,7 +401,7 @@ class ChatViewModel(
 
     /** Fetches the chat first, so the person is only asked for a place when there is something to save. */
     fun exportChat(id: String) {
-        if (transferJob?.isActive == true) return
+        if (transferJob?.isActive == true || refuseOffline()) return
         val title = _state.value.chats.firstOrNull { it.id == id }?.title.orEmpty()
         transferJob = viewModelScope.launch {
             try {
@@ -365,7 +441,7 @@ class ChatViewModel(
 
     /** Adds the chat in the file as a new chat and opens it. */
     fun importChat(uri: Uri) {
-        if (transferJob?.isActive == true) return
+        if (transferJob?.isActive == true || refuseOffline()) return
         transferJob = viewModelScope.launch {
             try {
                 val file = files.read(uri) ?: return@launch showNotice(Notice.ChatFileTooLarge)
@@ -388,9 +464,12 @@ class ChatViewModel(
         }
     }
 
-    /** The chat list from the server. Stored chats that are no longer on it are dropped. */
+    /** The chat list from the server, which is also stored. Chats that are no longer on it are dropped. */
     private suspend fun fetchChats(): List<ChatSummary> =
-        api.chats().also { chats -> store.keepChats(userId, chats.map { it.id }) }
+        api.chats().also { chats ->
+            store.saveChats(userId, chats)
+            store.keepChats(userId, chats.map { it.id })
+        }
 
     private suspend fun refreshChats() {
         try {
@@ -409,7 +488,7 @@ class ChatViewModel(
     fun send(text: String): Boolean {
         val s = _state.value
         val chatId = s.currentId ?: return false
-        if (s.sync != ChatSync.UpToDate) return false
+        if (s.offline || s.sync != ChatSync.UpToDate) return false
         val clean = text.trim()
         if (s.sending || (clean.isEmpty() && s.pending.isEmpty())) return false
 
@@ -479,6 +558,7 @@ class ChatViewModel(
                 val title = api.titleFor(chatId, firstMessage.take(1000))
                 if (title.isNotBlank()) {
                     _state.update { s -> s.copy(chats = s.chats.map { if (it.id == chatId) it.copy(title = title) else it }) }
+                    store.saveChats(userId, _state.value.chats)
                 }
             } catch (e: CancellationException) {
                 throw e
