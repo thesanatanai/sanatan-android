@@ -15,12 +15,16 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -29,6 +33,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
@@ -42,6 +47,7 @@ import com.sanatanai.android.core.HtmlLabels
 import com.sanatanai.android.core.HtmlRenderer
 import com.sanatanai.android.core.Markdown
 import com.sanatanai.android.ui.LocalStrings
+import com.sanatanai.android.ui.chat.MessageSearch
 import com.sanatanai.android.ui.common.copyToClipboard
 import com.sanatanai.android.ui.theme.NotoSansDevanagari
 import com.sanatanai.android.ui.theme.cardColor
@@ -49,6 +55,7 @@ import com.sanatanai.android.ui.theme.isDarkColors
 import com.sanatanai.android.ui.theme.successColor
 import com.sanatanai.android.ui.theme.warningColor
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -77,14 +84,17 @@ private val FONTS = mapOf(
 
 /**
  * Draws a whole reply in one WebView (assets/chat). [streaming] makes half-written Markdown look right while
- * the text is still arriving. [onChatButton] is called with the text of a tapped `<chat-btn>`.
+ * the text is still arriving. [onChatButton] is called with the text of a tapped `<chat-btn>`. [search]
+ * highlights matches and scrolls to the current one.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MarkdownView(
     text: String,
     streaming: Boolean,
     onChatButton: (String) -> Unit,
     modifier: Modifier = Modifier,
+    search: MessageSearch? = null,
 ) {
     var failed by remember { mutableStateOf(false) }
     val available = remember { webViewAvailable() }
@@ -127,7 +137,12 @@ fun MarkdownView(
     // Parsing a long reply is too slow for the main thread, above all while it streams. Text that arrives
     // while one page update is being built is skipped over, so only the newest text is built next.
     val input by rememberUpdatedState(
-        PageInput(text, streaming, vars, mermaid, labels, deva, dark, strings.diagramFailed),
+        PageInput(
+            text, streaming, vars, mermaid, labels, deva, dark, strings.diagramFailed,
+            find = search?.query.orEmpty(),
+            current = search?.current ?: -1,
+            seq = if (search?.reveal == true) search.seq else 0,
+        ),
     )
     val payload by produceState("") {
         snapshotFlow { input }
@@ -144,7 +159,22 @@ fun MarkdownView(
     val openLink by rememberUpdatedState<(String) -> Unit>({ url -> runCatching { uriHandler.openUri(url) } })
     val copy by rememberUpdatedState<(String) -> Unit>({ context.copyToClipboard(it, strings.copied) })
 
-    BoxWithConstraints(modifier.fillMaxWidth()) {
+    // Where the page says the current match is: the request it answers, and the distance from the top.
+    var found by remember { mutableStateOf<Pair<Int, Float>?>(null) }
+    val requester = remember { BringIntoViewRequester() }
+    val density = LocalDensity.current
+    LaunchedEffect(found, search?.seq) {
+        val (seq, top) = found ?: return@LaunchedEffect
+        if (search == null || !search.reveal || seq != search.seq) return@LaunchedEffect
+        delay(100) // the reply may still be taking its real height
+        with(density) {
+            val y = top.dp.toPx()
+            requester.bringIntoView(Rect(0f, y - 96.dp.toPx(), 1f, y + 120.dp.toPx()))
+        }
+        search.onRevealed()
+    }
+
+    BoxWithConstraints(modifier.fillMaxWidth().bringIntoViewRequester(requester)) {
         val key = "${text.hashCode()}:${maxWidth.value}:$size"
         // Before the page reports its real height, guess from the length of the text.
         var height by remember { mutableStateOf(heights.get(key) ?: (24 + text.length / 40 * 26).coerceAtMost(2000)) }
@@ -156,6 +186,7 @@ fun MarkdownView(
                     onChat = { chat(it) },
                     onCopy = { copy(it) },
                     onExpand = { expanded = it },
+                    onFound = { seq, top -> found = seq to top },
                 )
                 bridge.payload = payload
                 ChatWebView(viewContext, bridge, onLink = { openLink(it) }, onGone = { failed = true })
@@ -191,6 +222,10 @@ private data class PageInput(
     val deva: Boolean,
     val dark: Boolean,
     val diagramFailed: String,
+    val find: String,
+    val current: Int,
+    /** Changes when the current match should be scrolled to; 0 when it should not. */
+    val seq: Int,
 ) {
     fun toJson(): String = JSONObject()
         .put("blocks", JSONArray(HtmlRenderer(labels).render(Markdown.parse(text, streaming))))
@@ -199,6 +234,9 @@ private data class PageInput(
         .put("dark", dark)
         .put("deva", deva)
         .put("diagramFailed", diagramFailed)
+        .put("find", find)
+        .put("current", current)
+        .put("seq", seq)
         .toString()
 }
 
@@ -210,6 +248,7 @@ internal class ChatBridge(
     private val onChat: (String) -> Unit,
     private val onCopy: (String) -> Unit,
     private val onExpand: (String) -> Unit,
+    private val onFound: (Int, Float) -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
 
@@ -236,6 +275,9 @@ internal class ChatBridge(
 
     @JavascriptInterface
     fun sideScroll(value: Boolean) { sideScrollable = value }
+
+    @JavascriptInterface
+    fun found(seq: Int, top: Double) { main.post { onFound(seq, top.toFloat()) } }
 }
 
 @SuppressLint("SetJavaScriptEnabled", "ViewConstructor")

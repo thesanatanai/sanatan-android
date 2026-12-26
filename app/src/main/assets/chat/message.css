@@ -88,3 +88,6 @@ th { background: var(--low); }
 .hljs-comment, .hljs-quote { color: var(--com); font-style: italic; }
 .hljs-meta, .hljs-link { color: var(--meta); }
 .hljs-emphasis { font-style: italic; } .hljs-strong { font-weight: 700; }
+
+::highlight(find) { background-color: rgba(255, 196, 0, .35); }
+::highlight(find-current) { background-color: #ff9800; color: #000; }

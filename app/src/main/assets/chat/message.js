@@ -12,7 +12,67 @@
     }));
   }
 
+  // Search in chat. Skips what searchSegments() in the app skips, so both count the same matches.
+  var query = { find: '', current: -1, seq: 0 }, answered = 0;
+  var SKIP = '.math, .head, .diagram, .chat-btn, .meter, .om, svg';
+  var BLOCKS = 'p, li, td, th, pre, h1, h2, h3, h4, h5, h6, div, blockquote';
+
+  function fold(text) {
+    return Array.from(text, function (c) { var low = c.toLowerCase(); return low.length === c.length ? low : c; }).join('');
+  }
+
+  function matches() {
+    var needle = fold(query.find), out = [];
+    if (!needle.trim()) return out;
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    var parts = [], text = '', block = null, node;
+    function flush() {
+      var hay = fold(text), part = 0;
+      for (var at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + needle.length)) {
+        var end = at + needle.length;
+        while (part + 1 < parts.length && parts[part + 1].start <= at) part++;
+        var last = part;
+        while (last + 1 < parts.length && parts[last + 1].start < end) last++;
+        var range = document.createRange();
+        range.setStart(parts[part].node, at - parts[part].start);
+        range.setEnd(parts[last].node, end - parts[last].start);
+        out.push(range);
+      }
+      parts = []; text = '';
+    }
+    while ((node = walker.nextNode())) {
+      if (node.parentElement.closest(SKIP)) continue;
+      var parent = node.parentElement.closest(BLOCKS);
+      if (parent !== block) flush();
+      block = parent;
+      parts.push({ node: node, start: text.length });
+      text += node.data;
+    }
+    flush();
+    return out;
+  }
+
+  function search() {
+    var ranges = matches(), active = ranges[query.current];
+    if (window.Highlight && window.CSS && CSS.highlights) {
+      CSS.highlights.clear();
+      if (ranges.length) CSS.highlights.set('find', new Highlight(...ranges));
+      if (active) {
+        var current = new Highlight(active);
+        current.priority = 1;
+        CSS.highlights.set('find-current', current);
+      }
+    }
+    if (!active || !query.seq || query.seq === answered) return;
+    answered = query.seq;
+    var wide = active.startContainer.parentElement.closest('pre, .table');
+    if (wide) wide.scrollLeft += active.getBoundingClientRect().left - wide.getBoundingClientRect().left - wide.clientWidth / 2;
+    Bridge.found(query.seq, active.getBoundingClientRect().top);
+  }
+
   function report() {
+    // Drawing maths, code colours and diagrams replaces text, so highlights are set again.
+    if (query.find) search();
     var h = Math.ceil(root.getBoundingClientRect().height);
     if (h !== last) { last = h; Bridge.height(h); }
   }
@@ -90,6 +150,8 @@
     });
     while (root.children.length > data.blocks.length) root.removeChild(root.lastChild);
     shown = data.blocks;
+    query = { find: data.find, current: data.current, seq: data.seq };
+    search();
     report();
   };
 

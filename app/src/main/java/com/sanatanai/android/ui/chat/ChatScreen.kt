@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.speech.RecognizerIntent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -36,6 +38,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -72,6 +75,10 @@ fun ChatScreen(
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val snackbar = remember { SnackbarHostState() }
     var draft by rememberSaveable { mutableStateOf("") }
+    // Search belongs to one chat: opening another closes it.
+    val search = remember(state.currentId) { ChatSearchState() }
+    SideEffect { search.update(state.messages) }
+    BackHandler(enabled = search.open) { search.close() }
 
     state.notice?.let { notice ->
         LaunchedEffect(notice) {
@@ -161,7 +168,7 @@ fun ChatScreen(
     ) {
         Scaffold(
             topBar = {
-                TopAppBar(
+                if (search.open) SearchTopBar(search) else TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.background,
                         scrolledContainerColor = MaterialTheme.colorScheme.background,
@@ -180,6 +187,11 @@ fun ChatScreen(
                         }
                     },
                     actions = {
+                        if (state.messages.isNotEmpty()) {
+                            IconButton(onClick = { search.open = true }) {
+                                Icon(Icons.Filled.Search, contentDescription = strings.searchChat)
+                            }
+                        }
                         IconButton(onClick = vm::newChat) {
                             Icon(Icons.Filled.Add, contentDescription = strings.newChat)
                         }
@@ -206,7 +218,7 @@ fun ChatScreen(
                             onPrompt = { vm.send(it) },
                         )
                         // Keyed by chat, so each one opens at its newest message.
-                        else -> key(state.currentId) { MessageList(state.messages, onChatButton = { vm.send(it) }) }
+                        else -> key(state.currentId) { MessageList(state.messages, search.target, onChatButton = { vm.send(it) }) }
                     }
                 }
                 if (!state.loading && state.loadError == null) {

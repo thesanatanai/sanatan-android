@@ -1,6 +1,16 @@
 package com.sanatanai.android.ui.chat
 
 import androidx.compose.animation.AnimatedContent
+import com.sanatanai.android.core.matchStarts
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
@@ -97,12 +107,20 @@ import kotlinx.coroutines.launch
 
 /** Newest message at the bottom. The list is reversed so a growing reply stays in view. */
 @Composable
-fun MessageList(messages: List<UiMessage>, onChatButton: (String) -> Unit) {
+fun MessageList(messages: List<UiMessage>, search: ListSearch?, onChatButton: (String) -> Unit) {
     val listState = rememberLazyListState()
     val newestFirst = messages.asReversed()
 
     // Jump to the newest message when one is added (not on every streamed word).
     LaunchedEffect(messages.size) { listState.scrollToItem(0) }
+
+    // The last search step already scrolled to, so scrolling away and back does not jump there again.
+    var revealed by remember { mutableIntStateOf(0) }
+    LaunchedEffect(search?.seq) {
+        val index = newestFirst.indexOfFirst { it.key == search?.messageKey }
+        // Composes the message if it is off screen; it then scrolls to the match itself.
+        if (index >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == index }) listState.scrollToItem(index)
+    }
 
     val scope = rememberCoroutineScope()
     val away by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 300 } }
@@ -118,9 +136,19 @@ fun MessageList(messages: List<UiMessage>, onChatButton: (String) -> Unit) {
             items(newestFirst, key = { it.key }, contentType = { it.role }) { message ->
                 // No placement animation: it would jitter while a reply streams.
                 Box(Modifier.animateItem(fadeInSpec = tween(250), placementSpec = null)) {
+                    val found = search?.let {
+                        val current = it.index.takeIf { _ -> it.messageKey == message.key }
+                        MessageSearch(
+                            query = it.query,
+                            current = current,
+                            seq = it.seq,
+                            reveal = current != null && revealed != it.seq,
+                            onRevealed = { revealed = it.seq },
+                        )
+                    }
                     when (message.role) {
-                        Role.User -> UserBubble(message)
-                        Role.Model -> ModelMessage(message, onChatButton)
+                        Role.User -> UserBubble(message, found)
+                        Role.Model -> ModelMessage(message, onChatButton, found)
                     }
                 }
             }
@@ -145,7 +173,7 @@ fun MessageList(messages: List<UiMessage>, onChatButton: (String) -> Unit) {
 }
 
 @Composable
-private fun UserBubble(message: UiMessage) {
+private fun UserBubble(message: UiMessage, search: MessageSearch?) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 6.dp, bottomStart = 20.dp)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -176,7 +204,7 @@ private fun UserBubble(message: UiMessage) {
                         }
                     }
                     if (message.text.isNotEmpty()) {
-                        Text(message.text, style = MaterialTheme.typography.bodyLarge)
+                        SearchableText(message.text, search)
                     }
                 }
             }
@@ -184,15 +212,51 @@ private fun UserBubble(message: UiMessage) {
     }
 }
 
+/** A person's message, with the search matches marked. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ModelMessage(message: UiMessage, onChatButton: (String) -> Unit) {
+private fun SearchableText(text: String, search: MessageSearch?) {
+    val starts = remember(text, search?.query) { matchStarts(text, search?.query.orEmpty()) }
+    val marked = buildAnnotatedString {
+        append(text)
+        starts.forEachIndexed { i, start ->
+            val style = if (i == search?.current) {
+                SpanStyle(background = Color(0xFFFF9800), color = Color.Black)
+            } else {
+                SpanStyle(background = Color(0x59FFC400))
+            }
+            addStyle(style, start, start + search!!.query.length)
+        }
+    }
+    val requester = remember { BringIntoViewRequester() }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val margin = with(LocalDensity.current) { 96.dp.toPx() }
+    LaunchedEffect(search?.seq, search?.current, layout != null) {
+        if (search == null || !search.reveal) return@LaunchedEffect
+        val start = starts.getOrNull(search.current ?: return@LaunchedEffect) ?: return@LaunchedEffect
+        val result = layout ?: return@LaunchedEffect
+        delay(100)
+        val box = result.getBoundingBox(start)
+        requester.bringIntoView(Rect(box.left, box.top - margin, box.right, box.bottom + margin))
+        search.onRevealed()
+    }
+    Text(
+        marked,
+        style = MaterialTheme.typography.bodyLarge,
+        onTextLayout = { layout = it },
+        modifier = Modifier.bringIntoViewRequester(requester),
+    )
+}
+
+@Composable
+private fun ModelMessage(message: UiMessage, onChatButton: (String) -> Unit, search: MessageSearch?) {
     val strings = LocalStrings.current
     val context = LocalContext.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val shown = rememberStreamedText(message.text, message.streaming)
         val typing = message.streaming || shown.length < message.text.length
         if (shown.isNotEmpty()) {
-            MarkdownView(shown, streaming = typing, onChatButton = onChatButton)
+            MarkdownView(shown, streaming = typing, onChatButton = onChatButton, search = search)
         }
         if (typing) ThinkingDots()
         message.error?.let {
