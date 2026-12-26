@@ -33,7 +33,7 @@ This is the native Android app for [Sanatan AI](https://github.com/thesanatanai/
 ## Features
 
 - **Sign in** with an email code (OTP) or with Google. Sessions are renewed with the API's rotating refresh token. The refresh token is stored encrypted with a key held in the Android Keystore, and the access token lives only in memory.
-- **Chat** with streamed replies and a Stop button, *Deep Think*, prompt enhancement, voice input (the phone's speech recogniser, in English or Hindi) and up to three attachments of 4 MB each (images, PDF, text).
+- **Chat** with streamed replies and a Stop button, *Deep Think*, prompt enhancement, voice input (the phone's speech recogniser, in English or Hindi) and up to three attachments of 4 MB each (images, PDF, text, JSON).
 - **Chat history** grouped by day, with rename and delete.
 - **Search in chat**: the magnifier in the top bar highlights every match, with a count, previous and next, and scrolls to the current one.
 - **Export and import**: a chat's menu saves it, attachments included, as `<chat name>.sanatan` (zipped JSON), and *Import a chat* in the drawer adds such a file as a new chat. The same files work on the website.

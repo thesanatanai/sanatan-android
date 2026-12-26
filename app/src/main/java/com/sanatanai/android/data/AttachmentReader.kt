@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Base64
+import com.sanatanai.android.core.attachmentType
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -24,9 +25,6 @@ class AttachmentReader(private val resolver: ContentResolver) {
 
     suspend fun read(uri: Uri): AttachmentResult = withContext(Dispatchers.IO) {
         try {
-            val mime = resolver.getType(uri)?.lowercase().orEmpty()
-            if (!isSupported(mime)) return@withContext AttachmentResult.Unsupported
-
             var name = "file"
             var size = -1L
             resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
@@ -35,6 +33,8 @@ class AttachmentReader(private val resolver: ContentResolver) {
                     c.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 && !c.isNull(it) }?.let { size = c.getLong(it) }
                 }
             }
+            val mime = attachmentType(resolver.getType(uri).orEmpty(), name)
+                ?: return@withContext AttachmentResult.Unsupported
             if (size > MAX_ATTACHMENT_BYTES) return@withContext AttachmentResult.TooLarge
 
             val bytes = resolver.openInputStream(uri)?.use { input ->
@@ -55,12 +55,5 @@ class AttachmentReader(private val resolver: ContentResolver) {
         } catch (e: SecurityException) {
             AttachmentResult.Failed
         }
-    }
-
-    private fun isSupported(mime: String) =
-        mime.startsWith("text/") || mime == "application/pdf" || mime in SUPPORTED_IMAGES
-
-    private companion object {
-        val SUPPORTED_IMAGES = setOf("image/png", "image/jpeg", "image/webp", "image/heic", "image/heif")
     }
 }

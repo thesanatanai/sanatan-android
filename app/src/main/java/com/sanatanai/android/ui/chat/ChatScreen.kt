@@ -75,6 +75,8 @@ fun ChatScreen(
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val snackbar = remember { SnackbarHostState() }
     var draft by rememberSaveable { mutableStateOf("") }
+    // An enhanced prompt that arrived after the draft had changed.
+    var suggestion by rememberSaveable { mutableStateOf<String?>(null) }
     // Search belongs to one chat: opening another closes it.
     val search = remember(state.currentId) { ChatSearchState() }
     SideEffect { search.update(state.messages) }
@@ -225,6 +227,16 @@ fun ChatScreen(
                     if (state.sync != ChatSync.UpToDate && !state.loadingMessages && !state.unavailable) {
                         SyncStatus(failed = state.sync == ChatSync.Failed, onRetry = vm::retryUpdate)
                     }
+                    suggestion?.let { better ->
+                        PromptSuggestion(
+                            better,
+                            onUse = {
+                                draft = better
+                                suggestion = null
+                            },
+                            onDismiss = { suggestion = null },
+                        )
+                    }
                     Composer(
                         draft = draft,
                         onDraft = { draft = it },
@@ -233,11 +245,26 @@ fun ChatScreen(
                         enhancing = state.enhancing,
                         deepThink = state.deepThink,
                         pending = state.pending,
-                        onSend = { if (vm.send(draft)) draft = "" },
+                        onSend = {
+                            if (vm.send(draft)) {
+                                draft = ""
+                                suggestion = null
+                            }
+                        },
                         onStop = vm::stop,
-                        onAttach = { picker.launch(arrayOf("image/*", "application/pdf", "text/*")) },
+                        // Some providers list a .json file as plain binary; AttachmentReader checks what was picked.
+                        onAttach = {
+                            picker.launch(
+                                arrayOf("image/*", "application/pdf", "text/*", "application/json", "application/octet-stream"),
+                            )
+                        },
                         onVoice = ::startVoice,
-                        onEnhance = { vm.enhance(draft) { draft = it } },
+                        onEnhance = {
+                            val original = draft
+                            suggestion = null
+                            // Typing done while waiting is kept: the result is then only offered.
+                            vm.enhance(original) { if (draft == original) draft = it else suggestion = it }
+                        },
                         onDeepThink = vm::setDeepThink,
                         onRemoveAttachment = vm::removeAttachment,
                     )
@@ -264,6 +291,23 @@ private fun SyncStatus(failed: Boolean, onRetry: () -> Unit) {
                 modifier = Modifier.weight(1f),
             )
             if (failed) TextButton(onClick = onRetry) { Text(strings.retry) }
+        }
+    }
+}
+
+@Composable
+private fun PromptSuggestion(text: String, onUse: () -> Unit, onDismiss: () -> Unit) {
+    val strings = LocalStrings.current
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
+        Text(
+            strings.promptSuggestion,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Text(text, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onDismiss) { Text(strings.dismiss) }
+            TextButton(onClick = onUse) { Text(strings.useSuggestion) }
         }
     }
 }

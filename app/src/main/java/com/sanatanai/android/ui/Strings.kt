@@ -96,6 +96,9 @@ data class Strings(
     val fileUnsupported: String,
     val enhanceEmpty: String,
     val enhanceFailed: String,
+    val promptSuggestion: String,
+    val useSuggestion: String,
+    val dismiss: String,
     val voiceUnavailable: String,
 
     val settingsTitle: String,
@@ -241,6 +244,9 @@ val EnglishStrings = Strings(
     fileUnsupported = "This file type is not supported",
     enhanceEmpty = "Please enter text to enhance.",
     enhanceFailed = "Unable to enhance the prompt.",
+    promptSuggestion = "Suggested prompt",
+    useSuggestion = "Use it",
+    dismiss = "Dismiss",
     voiceUnavailable = "Voice input is not available on this device",
 
     settingsTitle = "Settings",
@@ -386,6 +392,9 @@ val HindiStrings = Strings(
     fileUnsupported = "यह फ़ाइल समर्थित नहीं है",
     enhanceEmpty = "कृपया सुधारने के लिए पाठ दर्ज करें।",
     enhanceFailed = "प्रॉम्प्ट को सुधारने में विफल",
+    promptSuggestion = "सुझाया गया प्रॉम्प्ट",
+    useSuggestion = "इसे लगाएँ",
+    dismiss = "हटाएँ",
     voiceUnavailable = "इस उपकरण पर वॉइस इनपुट उपलब्ध नहीं है",
 
     settingsTitle = "सेटिंग्स",
