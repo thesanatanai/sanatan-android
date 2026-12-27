@@ -3,6 +3,7 @@ package com.sanatanai.android.ui.chat
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
 import android.speech.RecognizerIntent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -38,6 +39,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,6 +58,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sanatanai.android.data.User
 import com.sanatanai.android.ui.LocalStrings
 import com.sanatanai.android.ui.Notice
+import com.sanatanai.android.ui.common.ReadAloud
+import com.sanatanai.android.ui.common.newPhotoUri
 import com.sanatanai.android.ui.common.ThinkingDots
 import com.sanatanai.android.ui.text
 import kotlinx.coroutines.launch
@@ -121,7 +125,29 @@ fun ChatScreen(
         }
     }
 
+    val reader = remember { ReadAloud(context) { vm.showNotice(Notice.ReadAloudUnavailable) } }
+    DisposableEffect(reader) { onDispose { reader.release() } }
+    DisposableEffect(state.currentId) { onDispose { reader.stop() } }
+
+    var photo by rememberSaveable { mutableStateOf<String?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        val uri = photo
+        if (taken && uri != null) vm.addAttachments(listOf(Uri.parse(uri)))
+        photo = null
+    }
+
+    fun takePhoto() {
+        try {
+            val uri = newPhotoUri(context)
+            photo = uri.toString()
+            camera.launch(uri)
+        } catch (e: ActivityNotFoundException) {
+            vm.showNotice(Notice.CameraUnavailable)
+        }
+    }
+
     fun startVoice() {
+        reader.stop() // or the microphone would hear it
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (language == "hi") "hi-IN" else "en-IN")
@@ -223,7 +249,15 @@ fun ChatScreen(
                             onPrompt = { vm.send(it) },
                         )
                         // Keyed by chat, so each one opens at its newest message.
-                        else -> key(state.currentId) { MessageList(state.messages, search.target, onChatButton = { vm.send(it) }) }
+                        else -> key(state.currentId) {
+                            MessageList(
+                                state.messages,
+                                search.target,
+                                reading = reader.speaking,
+                                onRead = { reader.toggle(it.key, it.text) },
+                                onChatButton = { vm.send(it) },
+                            )
+                        }
                     }
                 }
                 if (!state.loading && state.loadError == null) {
@@ -263,6 +297,7 @@ fun ChatScreen(
                                 arrayOf("image/*", "application/pdf", "text/*", "application/json", "application/octet-stream"),
                             )
                         },
+                        onCamera = ::takePhoto,
                         onVoice = ::startVoice,
                         onEnhance = {
                             val original = draft

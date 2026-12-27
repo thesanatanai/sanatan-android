@@ -15,6 +15,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -29,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -49,11 +51,16 @@ import com.sanatanai.android.core.Markdown
 import com.sanatanai.android.ui.LocalStrings
 import com.sanatanai.android.ui.chat.MessageSearch
 import com.sanatanai.android.ui.common.copyToClipboard
+import com.sanatanai.android.ui.common.shareImage
+import com.sanatanai.android.ui.common.shlokaImage
 import com.sanatanai.android.ui.theme.NotoSansDevanagari
 import com.sanatanai.android.ui.theme.cardColor
 import com.sanatanai.android.ui.theme.isDarkColors
 import com.sanatanai.android.ui.theme.successColor
 import com.sanatanai.android.ui.theme.warningColor
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
@@ -133,7 +140,7 @@ fun MarkdownView(
         "tertiaryColor" to colors.surfaceContainerLow.hex(),
     )
     val deva = body.fontFamily == NotoSansDevanagari
-    val labels = HtmlLabels(strings.copy, strings.canvas, strings.diagram, strings.expand)
+    val labels = HtmlLabels(strings.copy, strings.canvas, strings.diagram, strings.expand, strings.shareShloka)
     // Parsing a long reply is too slow for the main thread, above all while it streams. Text that arrives
     // while one page update is being built is skipped over, so only the newest text is built next.
     val input by rememberUpdatedState(
@@ -158,6 +165,20 @@ fun MarkdownView(
     val chat by rememberUpdatedState(onChatButton)
     val openLink by rememberUpdatedState<(String) -> Unit>({ url -> runCatching { uriHandler.openUri(url) } })
     val copy by rememberUpdatedState<(String) -> Unit>({ context.copyToClipboard(it, strings.copied) })
+
+    val scope = rememberCoroutineScope()
+    val share by rememberUpdatedState<(String, String, String) -> Unit>({ heading, shloka, meaning ->
+        scope.launch {
+            try {
+                val uri = withContext(Dispatchers.IO) { shlokaImage(context, heading, shloka, meaning) }
+                shareImage(context, uri, strings.shareShloka)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Toast.makeText(context, strings.shareFailed, Toast.LENGTH_SHORT).show()
+            }
+        }
+    })
 
     // Where the page says the current match is: the request it answers, and the distance from the top.
     var found by remember { mutableStateOf<Pair<Int, Float>?>(null) }
@@ -187,6 +208,7 @@ fun MarkdownView(
                     onCopy = { copy(it) },
                     onExpand = { expanded = it },
                     onFound = { seq, top -> found = seq to top },
+                    onShare = { heading, shloka, meaning -> share(heading, shloka, meaning) },
                 )
                 bridge.payload = payload
                 ChatWebView(viewContext, bridge, onLink = { openLink(it) }, onGone = { failed = true })
@@ -249,6 +271,7 @@ internal class ChatBridge(
     private val onCopy: (String) -> Unit,
     private val onExpand: (String) -> Unit,
     private val onFound: (Int, Float) -> Unit,
+    private val onShare: (String, String, String) -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
 
@@ -269,6 +292,9 @@ internal class ChatBridge(
 
     @JavascriptInterface
     fun copy(text: String) { main.post { onCopy(text) } }
+
+    @JavascriptInterface
+    fun share(heading: String, shloka: String, meaning: String) { main.post { onShare(heading, shloka, meaning) } }
 
     @JavascriptInterface
     fun expand(code: String) { main.post { onExpand(code) } }

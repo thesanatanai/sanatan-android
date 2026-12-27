@@ -124,6 +124,22 @@ class SettingsViewModel(
         }
     }
 
+    fun deleteAccount() {
+        if (_state.value.signingOut) return
+        _state.update { it.copy(signingOut = true) }
+        viewModelScope.launch {
+            try {
+                api.deleteAccount()
+                session.forget()
+                _state.update { it.copy(signingOut = false) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(signingOut = false, notice = e.toNotice()) }
+            }
+        }
+    }
+
     fun noticeShown() {
         _state.update { it.copy(notice = null) }
     }

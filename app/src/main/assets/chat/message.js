@@ -159,6 +159,9 @@
     var el = e.target.closest('button, .canvas-area');
     if (!el) return;
     if (el.hasAttribute('data-send')) return Bridge.chat(el.getAttribute('data-send'));
+    if (el.hasAttribute('data-share')) {
+      return Bridge.share(el.getAttribute('data-heading'), el.getAttribute('data-share'), el.getAttribute('data-meaning'));
+    }
     if (el.hasAttribute('data-expand') || el.classList.contains('canvas-area')) {
       return Bridge.expand(el.closest('.diagram').getAttribute('data-source'));
     }
