@@ -1,21 +1,21 @@
 {
   "project_info": {
-    "project_number": "542977807338",
-    "project_id": "sanatan-ai-app",
-    "storage_bucket": "sanatan-ai-app.firebasestorage.app"
+    "project_number": "178763008761",
+    "project_id": "sanatan-ai-app-25abb",
+    "storage_bucket": "sanatan-ai-app-25abb.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:542977807338:android:182586ca7bd154d5745893",
+        "mobilesdk_app_id": "1:178763008761:android:bf5503e2ccc9607521f028",
         "android_client_info": {
-          "package_name": "com.sanatanai.android"
+          "package_name": "com.sanatanai.main"
         }
       },
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyAAr64B0jX-8hgT-CzbZnblEMqB_7pea2s"
+          "current_key": "AIzaSyDgcJoF2ad2o5vbklG44_Gp2OHz4Q-K0is"
         }
       ],
       "services": {

@@ -4,11 +4,11 @@
 -dontwarn org.openjsse.**
 
 # The Mermaid page talks to the app through @JavascriptInterface methods, which R8 must not rename or remove.
--keepclassmembers class com.sanatanai.android.ui.markdown.DiagramBridge {
+-keepclassmembers class com.sanatanai.main.ui.markdown.DiagramBridge {
     @android.webkit.JavascriptInterface <methods>;
 }
 
 # The chat page's bridge, for the same reason.
--keepclassmembers class com.sanatanai.android.ui.markdown.ChatBridge {
+-keepclassmembers class com.sanatanai.main.ui.markdown.ChatBridge {
     @android.webkit.JavascriptInterface <methods>;
 }

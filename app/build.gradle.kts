@@ -27,11 +27,11 @@ val selfUpdate = !config("SANATAN_SELF_UPDATE", "true").equals("false", ignoreCa
 val updateRepo = if (selfUpdate) config("SANATAN_UPDATE_REPO", "thesanatanai/sanatan-android") else ""
 
 android {
-    namespace = "com.sanatanai.android"
+    namespace = "com.sanatanai.main"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.sanatanai.android"
+        applicationId = "com.sanatanai.main"
         minSdk = 26
         targetSdk = 36
         versionCode = config("APP_VERSION_CODE", "1").toInt()

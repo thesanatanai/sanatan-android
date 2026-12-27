@@ -24,7 +24,7 @@ This is the native Android app for [Sanatan AI](https://github.com/thesanatanai/
 
 | | |
 | --- | --- |
-| Package | `com.sanatanai.android` |
+| Package | `com.sanatanai.main` |
 | Min / target SDK | 26 (Android 8.0) / 36 |
 | UI | Jetpack Compose, Material 3, English and Hindi |
 | Network | OkHttp, with Server-Sent Events for streamed replies |
@@ -87,7 +87,7 @@ Run through this once on an emulator or phone before a release:
 
 For Android to open these links without asking, the site must serve `/.well-known/assetlinks.json` naming this package and the SHA-256 fingerprint of the key the app is signed with. The website does this from its `ANDROID_CERT_SHA256` environment variable (the release key's fingerprint is built in as a default; comma-separated, add the Play App Signing key if the app is on Google Play). Get the fingerprint with `keytool -list -v -keystore <your keystore>`.
 
-Check it on a phone with `adb shell pm get-app-links com.sanatanai.android` (the domain should say `verified`) and `adb shell am start -a android.intent.action.VIEW -d https://sanatan.shivam.click/app`. Add a chat's id (`/app/{id}`) to check that the right chat opens.
+Check it on a phone with `adb shell pm get-app-links com.sanatanai.main` (the domain should say `verified`) and `adb shell am start -a android.intent.action.VIEW -d https://sanatan.shivam.click/app`. Add a chat's id (`/app/{id}`) to check that the right chat opens.
 
 The website's *Open in app* button does not depend on this verification: it names the package directly.
 
@@ -105,7 +105,7 @@ These settings are baked into the app at build time. Pass them as `-P` flags, pu
 
 ### Google sign-in
 
-Besides the web client ID above, Google needs an **Android** OAuth client in the same Cloud project, with package name `com.sanatanai.android` and the SHA-1 fingerprint of the key that signs the build. Add one per key: your debug key (`./gradlew signingReport`), your upload key, and the Play App Signing key shown in the Play Console.
+Besides the web client ID above, Google needs an **Android** OAuth client in the same Cloud project, with package name `com.sanatanai.main` and the SHA-1 fingerprint of the key that signs the build. Add one per key: your debug key (`./gradlew signingReport`), your upload key, and the Play App Signing key shown in the Play Console.
 
 ## Analytics
 
@@ -208,7 +208,7 @@ The API address, Google client ID and site URL are set in the **Build signed rel
 ## Architecture
 
 ```
-app/src/main/java/com/sanatanai/android/
+app/src/main/java/com/sanatanai/main/
   core/    Markdown and custom-tag parser, partial JSON, SSE reader. Plain Kotlin, no Android classes.
   data/    API client, session manager, encrypted token store, local chat database, preferences, in-app updater.
   ui/      Compose screens: welcome, sign-in, chat, settings, update dialog, and the reply renderer.
