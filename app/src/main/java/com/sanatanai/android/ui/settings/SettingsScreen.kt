@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -292,6 +293,28 @@ fun SettingsScreen(vm: SettingsViewModel, prefs: Prefs, updater: UpdateManager, 
                     enabled = !state.signingOut,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(strings.signOutEverywhere, color = MaterialTheme.colorScheme.error) }
+                var confirming by rememberSaveable { mutableStateOf(false) }
+                TextButton(
+                    onClick = { confirming = true },
+                    enabled = !state.signingOut,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(strings.deleteAccount, color = MaterialTheme.colorScheme.error) }
+                if (confirming) {
+                    AlertDialog(
+                        onDismissRequest = { confirming = false },
+                        title = { Text(strings.deleteAccountTitle) },
+                        text = { Text(strings.deleteAccountMessage) },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    confirming = false
+                                    vm.deleteAccount()
+                                },
+                            ) { Text(strings.deleteAccount, color = MaterialTheme.colorScheme.error) }
+                        },
+                        dismissButton = { TextButton(onClick = { confirming = false }) { Text(strings.cancel) } },
+                    )
+                }
             }
         }
     }

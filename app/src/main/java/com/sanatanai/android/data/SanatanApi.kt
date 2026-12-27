@@ -64,6 +64,11 @@ class SanatanApi(private val http: ApiHttp, private val session: SessionManager)
         return parseObject(send("PATCH", "v1", "me", body = body)).toUser()
     }
 
+    /** Removes the account and everything saved with it. */
+    suspend fun deleteAccount() {
+        send("DELETE", "v1", "me")
+    }
+
     suspend fun memories(): List<String> = parseArray(send("GET", "v1", "me", "memories")).strings()
 
     suspend fun deleteMemory(memory: String) {

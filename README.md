@@ -33,19 +33,20 @@ This is the native Android app for [Sanatan AI](https://github.com/thesanatanai/
 ## Features
 
 - **Sign in** with an email code (OTP) or with Google. Sessions are renewed with the API's rotating refresh token. The refresh token is stored encrypted with a key held in the Android Keystore, and the access token lives only in memory.
-- **Chat** with streamed replies and a Stop button, *Deep Think*, prompt enhancement, voice input (the phone's speech recogniser, in English or Hindi) and up to three attachments of 4 MB each (images, PDF, text, JSON).
+- **Chat** with streamed replies and a Stop button, *Deep Think*, prompt enhancement, voice input (the phone's speech recogniser, in English or Hindi) and up to three attachments of 4 MB each (images, PDF, text, JSON), from files or the camera. Large images are scaled to 2048 px and sent as JPEG, so ordinary photos fit.
+- **Read aloud** any reply, with a Hindi voice for Devanagari text, and **share a shloka** as an image from its card.
 - **Chat history** grouped by day, with rename and delete.
 - **Search in chat**: the magnifier in the top bar highlights every match, with a count, previous and next, and scrolls to the current one.
 - **Export and import**: a chat's menu saves it, attachments included, as `<chat name>.sanatan` (zipped JSON), and *Import a chat* in the drawer adds such a file as a new chat. The same files work on the website.
 - **Offline reading**: chat titles, times and your basic profile are stored, so saved chats open read-only without a connection; sending is off until the server answers again.
 - **Local copy** of opened chats and of memories (SQLite). An opened chat appears at once and is then updated from the server; sending waits until that update succeeds. While connected, the first chat at launch comes from the server. Signing out wipes the copy.
 - **Rich replies**: Markdown (headings, lists, tables, quotes, code with a copy button), **Mermaid diagrams** drawn on the device (tap one to zoom), **maths** (inline and display), code with **syntax colouring**, and Sanatan AI's own blocks: shlokas (`<gita>`), canvases, timelines, badges, meters and tap-to-send follow-up buttons.
-- **Settings**: name, language (saved on your account), theme, AI memories, update preferences, and sign out of this device or all devices.
+- **Settings**: name, language (saved on your account), theme, AI memories, update preferences, and sign out of this device or all devices, or delete the account.
 - **Calendar and Gita**: two buttons at the bottom of the chat drawer open [Sanatan Calendar](https://calendar.shivam.click) and the [Bhagavad Gita viewer](https://shivamsharma999.github.io/gita) in the browser.
 - **Opens site links**: links to the chat page, `https://sanatan.shivam.click/app`, open this app, and `/app/{id}` opens that chat, see [Opening site links](#opening-site-links).
 - **Automatic updates**: the app keeps itself on the latest stable GitHub release (see [Automatic updates](#automatic-updates)).
 
-**Not included yet:** the Panchang calendar and Gita viewer as native screens (they open in the browser), and in-app account deletion (the API has no endpoint for it yet, see [Google Play](#google-play)).
+**Not included yet:** the Panchang calendar and Gita viewer as native screens (they open in the browser).
 
 ## Getting started
 
@@ -198,7 +199,7 @@ The API address, Google client ID and site URL are set in the **Build signed rel
 
 ### Google Play
 
-- Google Play requires apps that let people create an account to also let them **delete the account and its data from inside the app**, and to give a web page for it. The API does not offer an account-deletion endpoint yet, so add one first and then an entry in Settings.
+- Google Play requires apps with accounts to offer **account deletion** inside the app (Settings → Delete account) and on a web page. Give Play the address `https://sanatan.shivam.click/delete-account`. Both need the API and website versions that include account deletion to be deployed.
 - The Data safety form should list: email address, name, chat messages and attached files (sent to the API and to Google's Gemini models), and the optional AI memories. It should also declare what Google Analytics collects: app interactions and device or other IDs.
 - Losing the upload key means asking Play to reset it, so back it up.
 - Upload the `.aab` from the release (or from a local `SANATAN_SELF_UPDATE=false` build), not the `.apk`. The workflow's bundle has no in-app updater, see [Automatic updates](#automatic-updates).

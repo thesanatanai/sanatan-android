@@ -1,7 +1,7 @@
 package com.sanatanai.android.core
 
 /** Words the chat page shows on its buttons and cards. */
-data class HtmlLabels(val copy: String, val canvas: String, val diagram: String, val expand: String)
+data class HtmlLabels(val copy: String, val canvas: String, val diagram: String, val expand: String, val share: String = "Share")
 
 /**
  * Turns parsed blocks into HTML for the chat WebView. All text from the model is escaped here, so a reply can
@@ -110,7 +110,12 @@ class HtmlRenderer(private val labels: HtmlLabels) {
         (if (g.heading.isNotBlank()) "<div class=\"time\">${rich(g.heading)}</div>" else "") +
         (if (g.shloka.isNotBlank()) "<div class=\"shloka\">${esc(g.shloka)}</div>" else "") +
         (if (g.meaning.isNotBlank()) "<hr><div class=\"muted\">${rich(g.meaning)}</div>" else "") +
-        copyButton(g.shloka + "\n\n" + g.meaning) + "</div>"
+        "<div class=\"actions\">" + copyButton(g.shloka + "\n\n" + g.meaning) +
+        tool(
+            "share",
+            labels.share,
+            "data-share=\"${esc(g.shloka)}\" data-heading=\"${esc(g.heading)}\" data-meaning=\"${esc(g.meaning)}\"",
+        ) + "</div></div>"
 
     private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         .replace("\"", "&quot;").replace("'", "&#39;")

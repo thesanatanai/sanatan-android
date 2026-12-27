@@ -48,6 +48,10 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
@@ -107,7 +111,13 @@ import kotlinx.coroutines.launch
 
 /** Newest message at the bottom. The list is reversed so a growing reply stays in view. */
 @Composable
-fun MessageList(messages: List<UiMessage>, search: ListSearch?, onChatButton: (String) -> Unit) {
+fun MessageList(
+    messages: List<UiMessage>,
+    search: ListSearch?,
+    reading: Long?,
+    onRead: (UiMessage) -> Unit,
+    onChatButton: (String) -> Unit,
+) {
     val listState = rememberLazyListState()
     val newestFirst = messages.asReversed()
 
@@ -148,7 +158,7 @@ fun MessageList(messages: List<UiMessage>, search: ListSearch?, onChatButton: (S
                     }
                     when (message.role) {
                         Role.User -> UserBubble(message, found)
-                        Role.Model -> ModelMessage(message, onChatButton, found)
+                        Role.Model -> ModelMessage(message, onChatButton, found, reading == message.key) { onRead(message) }
                     }
                 }
             }
@@ -249,7 +259,13 @@ private fun SearchableText(text: String, search: MessageSearch?) {
 }
 
 @Composable
-private fun ModelMessage(message: UiMessage, onChatButton: (String) -> Unit, search: MessageSearch?) {
+private fun ModelMessage(
+    message: UiMessage,
+    onChatButton: (String) -> Unit,
+    search: MessageSearch?,
+    reading: Boolean,
+    onRead: () -> Unit,
+) {
     val strings = LocalStrings.current
     val context = LocalContext.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -265,15 +281,25 @@ private fun ModelMessage(message: UiMessage, onChatButton: (String) -> Unit, sea
         if (!typing && message.text.isNotBlank()) {
             var copied by remember { mutableStateOf(false) }
             LaunchedEffect(copied) { if (copied) { delay(1500); copied = false } }
-            IconButton(
-                onClick = { context.copyToClipboard(message.text, strings.copied); copied = true },
-                modifier = Modifier.size(32.dp),
-            ) {
-                Crossfade(copied, label = "copy") { done ->
+            Row {
+                IconButton(
+                    onClick = { context.copyToClipboard(message.text, strings.copied); copied = true },
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Crossfade(copied, label = "copy") { done ->
+                        Icon(
+                            if (done) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                            contentDescription = strings.copy,
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                IconButton(onClick = onRead, modifier = Modifier.size(32.dp)) {
                     Icon(
-                        if (done) Icons.Filled.Check else Icons.Filled.ContentCopy,
-                        contentDescription = strings.copy,
-                        modifier = Modifier.size(16.dp),
+                        if (reading) Icons.Filled.Stop else Icons.AutoMirrored.Filled.VolumeUp,
+                        contentDescription = if (reading) strings.stopReading else strings.readAloud,
+                        modifier = Modifier.size(18.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -346,6 +372,7 @@ fun Composer(
     onSend: () -> Unit,
     onStop: () -> Unit,
     onAttach: () -> Unit,
+    onCamera: () -> Unit,
     onVoice: () -> Unit,
     onEnhance: () -> Unit,
     onDeepThink: (Boolean) -> Unit,
@@ -396,7 +423,28 @@ fun Composer(
                 ),
             )
             Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                ComposerIcon(Icons.Filled.AttachFile, strings.attach, enabled = !sending, onClick = onAttach)
+                Box {
+                    var choosing by remember { mutableStateOf(false) }
+                    ComposerIcon(Icons.Filled.AttachFile, strings.attach, enabled = !sending, onClick = { choosing = true })
+                    DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
+                        DropdownMenuItem(
+                            text = { Text(strings.takePhoto) },
+                            leadingIcon = { Icon(Icons.Filled.PhotoCamera, contentDescription = null) },
+                            onClick = {
+                                choosing = false
+                                onCamera()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(strings.chooseFiles) },
+                            leadingIcon = { Icon(Icons.Filled.AttachFile, contentDescription = null) },
+                            onClick = {
+                                choosing = false
+                                onAttach()
+                            },
+                        )
+                    }
+                }
                 Spacer(Modifier.size(4.dp))
                 ToolPill(
                     label = strings.deepThink,

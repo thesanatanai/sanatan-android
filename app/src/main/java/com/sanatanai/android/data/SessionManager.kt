@@ -155,6 +155,11 @@ class SessionManager(
         lock.withLock { endSession() }
     }
 
+    /** Drops the session on this device, for when the server no longer has the account. */
+    suspend fun forget() {
+        lock.withLock { endSession() }
+    }
+
     private fun fresh(): String? = accessToken?.takeIf { now() < expiresAt }
 
     private fun accept(tokens: AuthTokens) {

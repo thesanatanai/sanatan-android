@@ -22,6 +22,8 @@ sealed interface Notice {
     data object EnhanceEmpty : Notice
     data object EnhanceFailed : Notice
     data object VoiceUnavailable : Notice
+    data object ReadAloudUnavailable : Notice
+    data object CameraUnavailable : Notice
     data object InvalidEmail : Notice
     data object InvalidOtp : Notice
     data object SignInFailed : Notice
@@ -60,6 +62,8 @@ fun Notice.text(strings: Strings): String = when (this) {
     Notice.EnhanceEmpty -> strings.enhanceEmpty
     Notice.EnhanceFailed -> strings.enhanceFailed
     Notice.VoiceUnavailable -> strings.voiceUnavailable
+    Notice.ReadAloudUnavailable -> strings.readAloudUnavailable
+    Notice.CameraUnavailable -> strings.cameraUnavailable
     Notice.InvalidEmail -> strings.errorInvalidEmail
     Notice.InvalidOtp -> strings.errorInvalidOtp
     Notice.SignInFailed -> strings.errorSignIn
