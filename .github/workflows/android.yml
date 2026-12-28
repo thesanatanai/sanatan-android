@@ -1,11 +1,10 @@
-
 name: Android APK
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version, e.g. 1.0.5 (leave empty for automatic version)"
+        description: "Release version, e.g. 1.0.5 (leave empty for highest release + 0.0.1)"
         required: false
         type: string
 
@@ -27,7 +26,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: android-apk-${{ github.ref }}
+  group: android-apk
   cancel-in-progress: false
 
 jobs:
@@ -68,7 +67,23 @@ jobs:
             exit 1
           }
 
-          version="${INPUT_VERSION:-${base}.${GITHUB_RUN_NUMBER}}"
+          version="$INPUT_VERSION"
+
+          if [[ -z "$version" ]]; then
+            # Highest version number among the release tags, not the most recently published one.
+            tags="$(git ls-remote --tags --refs origin 'android-apk-v*')"
+            latest="$(sed -nE 's#^.*refs/tags/android-apk-v([0-9]+\.[0-9]+(\.[0-9]+)?)$#\1#p' <<< "$tags" | sort -V | tail -n 1)"
+
+            IFS=. read -r major minor patch <<< "${latest:-0.0.0}"
+            version="$major.$minor.$((10#${patch:-0} + 1))"
+
+            # Raising version.txt above the latest release starts a new line, e.g. 2.1 gives 2.1.0.
+            if [[ "$(printf '%s\n' "$version" "$base.0" | sort -V | tail -n 1)" == "$base.0" ]]; then
+              version="$base.0"
+            fi
+
+            echo "Latest release: ${latest:-none}. Building $version."
+          fi
 
           [[ "$version" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]] || {
             echo "::error::Invalid version"
