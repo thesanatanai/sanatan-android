@@ -2,11 +2,13 @@ package com.sanatanai.main.ui.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.sanatanai.main.core.SaveQueue
 import com.sanatanai.main.data.ChatStore
 import com.sanatanai.main.data.Prefs
 import com.sanatanai.main.data.SanatanApi
 import com.sanatanai.main.data.SessionManager
 import com.sanatanai.main.data.SessionState
+import com.sanatanai.main.data.User
 import com.sanatanai.main.ui.Notice
 import com.sanatanai.main.ui.toNotice
 import kotlinx.coroutines.CancellationException
@@ -20,7 +22,6 @@ import kotlinx.coroutines.launch
 data class SettingsUiState(
     /** Null until loaded. */
     val memories: List<String>? = null,
-    val savingName: Boolean = false,
     val signingOut: Boolean = false,
     val notice: Notice? = null,
 )
@@ -36,6 +37,9 @@ class SettingsViewModel(
     val state: StateFlow<SettingsUiState> = _state.asStateFlow()
 
     private var memoriesJob: Job? = null
+    /** Memories being deleted, so that a fetch does not show them again. */
+    private val deleting = HashSet<String>()
+    private val profile = SaveQueue<String>()
     private val userId: String get() = (session.state.value as? SessionState.SignedIn)?.user?.id.orEmpty()
 
     init {
@@ -44,6 +48,7 @@ class SettingsViewModel(
             session.state.collect {
                 if (it is SessionState.SignedOut) {
                     memoriesJob?.cancel()
+                    deleting.clear()
                     _state.value = SettingsUiState()
                 }
             }
@@ -56,10 +61,10 @@ class SettingsViewModel(
         memoriesJob = viewModelScope.launch {
             val owner = userId
             val stored = store.memories(owner)
-            if (stored != null) _state.update { it.copy(memories = stored) }
+            if (stored != null) _state.update { it.copy(memories = stored - deleting) }
             try {
                 val memories = api.memories()
-                _state.update { it.copy(memories = memories) }
+                _state.update { it.copy(memories = memories - deleting) }
                 store.saveMemories(owner, memories)
             } catch (e: CancellationException) {
                 throw e
@@ -69,48 +74,83 @@ class SettingsViewModel(
         }
     }
 
+    private val user: User? get() = (session.state.value as? SessionState.SignedIn)?.user
+
+    private fun editUser(change: (User) -> User) {
+        user?.let { session.updateUser(change(it)) }
+    }
+
+    /** The new name shows at once, and the old one comes back if the server could not save it. */
     fun saveName(name: String) {
         val clean = name.trim()
-        if (clean.isEmpty() || _state.value.savingName) return
+        val old = user?.name ?: return
+        if (clean.isEmpty() || clean == old) return
+        editUser { it.copy(name = clean) }
+        _state.update { it.copy(notice = Notice.Saved) }
         viewModelScope.launch {
-            _state.update { it.copy(savingName = true) }
             try {
-                session.updateUser(api.updateMe(name = clean))
-                _state.update { it.copy(savingName = false, notice = Notice.Saved) }
+                profile.save("name", from = old, to = clean, revert = { saved -> editUser { it.copy(name = saved) } }) {
+                    api.updateMe(name = it)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(savingName = false, notice = e.toNotice()) }
+                _state.update { it.copy(notice = e.toNotice()) }
             }
         }
     }
 
-    /** The language switches at once on the device and is then saved on the account. */
+    /** The language switches at once, and switches back if it could not be saved on the account. */
     fun setLanguage(language: String) {
+        val old = prefs.language.value
+        if (language == old) return
         prefs.setLanguage(language)
+        editUser { it.copy(locale = language) }
         viewModelScope.launch {
             try {
-                session.updateUser(api.updateMe(locale = language))
+                profile.save(
+                    "locale",
+                    from = old,
+                    to = language,
+                    revert = { saved ->
+                        prefs.setLanguage(saved)
+                        editUser { it.copy(locale = saved) }
+                    },
+                ) { api.updateMe(locale = it) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // The device keeps the choice even if saving it on the account fails.
+                _state.update { it.copy(notice = e.toNotice()) }
             }
         }
     }
 
+    /** The memory leaves the list at once, and returns to its place if the server could not delete it. */
     fun deleteMemory(memory: String) {
+        val index = _state.value.memories?.indexOf(memory) ?: -1
+        if (index < 0 || !deleting.add(memory)) return
+        val owner = userId
+        _state.update { s -> s.copy(memories = s.memories?.minus(memory)) }
         viewModelScope.launch {
             try {
                 api.deleteMemory(memory)
-                _state.update { s -> s.copy(memories = s.memories?.filterNot { it == memory }, notice = Notice.MemoryDeleted) }
-                _state.value.memories?.let { store.saveMemories(userId, it) }
+                if (owner != userId) return@launch
+                _state.update { it.copy(notice = Notice.MemoryDeleted) }
+                _state.value.memories?.let { store.saveMemories(owner, it) }
                 // A fetch still running may predate the deletion, so start it again.
                 if (memoriesJob?.isActive == true) loadMemories()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(notice = e.toNotice()) }
+                if (owner != userId) return@launch
+                _state.update { s ->
+                    val memories = s.memories?.let { list ->
+                        if (memory in list) list else list.toMutableList().apply { add(index.coerceAtMost(size), memory) }
+                    }
+                    s.copy(memories = memories, notice = e.toNotice())
+                }
+            } finally {
+                deleting.remove(memory)
             }
         }
     }

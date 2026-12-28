@@ -3,6 +3,7 @@ package com.sanatanai.main.ui.chat
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.sanatanai.main.core.SaveQueue
 import com.sanatanai.main.core.StreamEvent
 import com.sanatanai.main.core.chatFileName
 import com.sanatanai.main.data.Attachment
@@ -24,6 +25,7 @@ import com.sanatanai.main.data.Thinking
 import com.sanatanai.main.ui.Notice
 import com.sanatanai.main.ui.toNotice
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,6 +49,11 @@ data class UiMessage(
     val streaming: Boolean = false,
     val error: Notice? = null,
 )
+
+/** A new chat that is on screen but that the server has not made yet. */
+fun isDraftChat(id: String) = id.startsWith(DRAFT_PREFIX)
+
+private const val DRAFT_PREFIX = "draft-"
 
 /** Whether the open chat is confirmed to match the server. Sending is only allowed when it is. */
 enum class ChatSync { UpToDate, Updating, Failed }
@@ -72,7 +79,14 @@ data class ChatUiState(
     /** An exported chat is ready: the screen asks where to save it, under this name. */
     val exportName: String? = null,
     val notice: Notice? = null,
+    /** A message that could not be sent, to be put back into the text box. */
+    val returnedText: String? = null,
+    /** The draft id a chat was opened under, so that getting its real id does not redraw it. */
+    val keptKey: Pair<String, String>? = null,
 ) {
+    /** Identifies the open chat for the screen. */
+    val viewKey: String? get() = keptKey?.takeIf { it.first == currentId }?.second ?: currentId
+
     val currentTitle: String? get() = chats.firstOrNull { it.id == currentId }?.title
 }
 
@@ -101,6 +115,11 @@ class ChatViewModel(
     private var transferJob: Job? = null
     private var reconnectJob: Job? = null
     private val userId: String get() = loadedFor.orEmpty()
+    /** New chats shown before the server has made them: draft id to the real one. */
+    private val drafts = HashMap<String, CompletableDeferred<String>>()
+    /** Chats taken off the screen whose deletion is still running. */
+    private val deleting = HashMap<String, ChatSummary>()
+    private val titles = SaveQueue<String>()
 
     init {
         // The screen follows the session: load when somebody signs in, forget everything on sign-out.
@@ -145,6 +164,8 @@ class ChatViewModel(
         reconnectJob?.cancel()
         linkedChat = null
         exported = null
+        drafts.clear()
+        deleting.clear()
         _state.value = ChatUiState(deepThink = prefs.deepThink.value)
     }
 
@@ -159,7 +180,7 @@ class ChatViewModel(
                 // While connected, the first chat always comes from the server.
                 val chats = fetchChats()
                 // A link may ask for a chat other than the newest one.
-                val first = chats.firstOrNull { it.id == linkedChat } ?: chats.firstOrNull()
+                val first = chats.firstOrNull { it.id == linkedChat } ?: chats.firstOrNull { !isDraftChat(it.id) }
                 val detail = first?.let { api.chat(it.id) }
                 _state.update {
                     it.copy(
@@ -263,6 +284,13 @@ class ChatViewModel(
         }
         streamJob?.cancel()
         loadJob?.cancel()
+        if (isDraftChat(id)) {
+            // Nothing to load: the server has not made it yet.
+            _state.update {
+                it.copy(currentId = id, messages = emptyList(), loadingMessages = false, sync = ChatSync.UpToDate, unavailable = false, sending = false, pending = emptyList())
+            }
+            return
+        }
         _state.update {
             it.copy(
                 currentId = id,
@@ -332,69 +360,191 @@ class ChatViewModel(
     fun newChat() {
         if (refuseOffline()) return
         val s = _state.value
+        if (s.currentId != null && isDraftChat(s.currentId)) return // one is already on its way
         // Already looking at an empty chat, and the server has confirmed it is empty.
         if (s.currentId != null && s.messages.isEmpty() && s.sync == ChatSync.UpToDate) return
         streamJob?.cancel()
+        startDraft { api.createChat() to emptyList() }
+    }
+
+    /**
+     * Shows an empty chat at once, while the server makes (or picks) the real one. When that fails,
+     * the chat that was open comes back.
+     *
+     * @param create Returns the real chat's id and messages
+     */
+    private fun startDraft(create: suspend () -> Pair<String, List<StoredMessage>>) {
+        val before = _state.value
+        val owner = userId
+        val draft = "$DRAFT_PREFIX${nextKey++}"
+        val real = CompletableDeferred<String>()
+        drafts[draft] = real
+        loadJob?.cancel()
+        _state.update {
+            it.copy(
+                loading = false,
+                loadError = null,
+                chats = listOf(ChatSummary(draft, "New Chat", System.currentTimeMillis())) + it.chats,
+                currentId = draft,
+                messages = emptyList(),
+                loadingMessages = false,
+                sync = ChatSync.UpToDate,
+                unavailable = false,
+                sending = false,
+                pending = emptyList(),
+            )
+        }
         viewModelScope.launch {
             try {
-                val id = api.createChat()
-                val chats = fetchChats()
-                loadJob?.cancel() // only now: if creating fails, the open chat carries on updating
-                _state.update {
-                    it.copy(
-                        loading = false,
-                        loadError = null,
+                val (id, messages) = create()
+                if (owner != userId) return@launch
+                drafts.remove(draft)
+                _state.update { s ->
+                    // The server hands back an empty chat it already has, which may be in the list.
+                    val listed = s.chats.any { it.id == id }
+                    val chats = if (listed) {
+                        s.chats.filterNot { it.id == draft }
+                    } else {
+                        s.chats.map { if (it.id == draft) it.copy(id = id) else it }
+                    }
+                    if (s.currentId != draft) return@update s.copy(chats = chats)
+                    s.copy(
                         chats = chats,
                         currentId = id,
-                        messages = emptyList(),
-                        loadingMessages = false,
-                        sync = ChatSync.UpToDate,
-                        unavailable = false,
-                        sending = false,
-                        pending = emptyList(),
+                        keptKey = id to draft,
+                        messages = s.messages.ifEmpty { messages.toUi() },
                     )
                 }
-                store.saveMessages(userId, id, emptyList())
+                store.saveMessages(owner, id, messages) // before a waiting message is added to it
+                real.complete(id)
+                refreshChats()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(notice = e.toNotice()) }
+                if (owner != userId) return@launch
+                drafts.remove(draft)
+                val stillOpen = _state.value.currentId == draft
+                _state.update { s -> s.copy(chats = s.chats.filterNot { it.id == draft }, notice = e.toNotice()) }
+                if (stillOpen && _state.value.chats.any { it.id == before.currentId }) restore(before)
+                real.completeExceptionally(e) // last, so a waiting message is returned to the restored chat
             }
         }
     }
 
+    /** Goes back to a chat as it was. One that was loading or being answered is loaded again. */
+    private fun restore(before: ChatUiState) {
+        val id = before.currentId ?: return
+        loadJob?.cancel()
+        if (before.sync == ChatSync.UpToDate && before.messages.none { it.streaming }) {
+            _state.update {
+                it.copy(
+                    currentId = id,
+                    keptKey = before.keptKey,
+                    messages = before.messages,
+                    loadingMessages = false,
+                    sync = ChatSync.UpToDate,
+                    unavailable = false,
+                    sending = false,
+                    pending = before.pending,
+                )
+            }
+        } else {
+            _state.update { it.copy(currentId = null) } // so that opening it is not taken for a retry
+            openChat(id)
+            _state.update { it.copy(pending = before.pending) }
+        }
+    }
+
+    /** Takes the chat off the screen at once, and puts it back if the server could not delete it. */
     fun deleteChat(id: String) {
-        if (refuseOffline()) return
+        if (refuseOffline() || id in deleting) return
+        val before = _state.value
+        val owner = userId
+        val index = before.chats.indexOfFirst { it.id == id }
+        val removed = before.chats.getOrNull(index) ?: return
+        if (isDraftChat(id)) return // it has no menu until it exists
+        val wasCurrent = id == before.currentId
+        val done = CompletableDeferred<Unit>()
+        deleting[id] = removed
+        _state.update { s -> s.copy(chats = s.chats.filterNot { it.id == id }) }
+
+        if (wasCurrent) {
+            streamJob?.cancel()
+            val next = _state.value.chats.firstOrNull { !isDraftChat(it.id) }
+            if (next != null) {
+                openChat(next.id)
+            } else {
+                // The server gives a user who has no chats left a new empty one.
+                startDraft {
+                    done.await()
+                    val latest = api.chats().first()
+                    latest.id to api.chat(latest.id).messages
+                }
+            }
+        }
+        val movedTo = _state.value.currentId
+
         viewModelScope.launch {
             try {
-                api.deleteChat(id)
-                store.deleteChat(userId, id)
-                val chats = fetchChats() // the server always keeps at least one chat
-                val wasCurrent = id == _state.value.currentId
-                _state.update { it.copy(chats = chats) }
-                if (wasCurrent) chats.firstOrNull()?.let { openChat(it.id) }
+                titles.await(id) // a rename still on its way must not arrive afterwards
+                try {
+                    api.deleteChat(id)
+                } catch (e: ApiException) {
+                    if (e.status != 404) throw e // already deleted elsewhere is as good as deleted
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(notice = e.toNotice()) }
+                if (owner != userId) return@launch
+                deleting.remove(id)
+                _state.update { s ->
+                    val chats = if (s.chats.any { it.id == id }) {
+                        s.chats
+                    } else {
+                        s.chats.toMutableList().apply { add(index.coerceAtMost(size), removed) }
+                    }
+                    s.copy(chats = chats, notice = e.toNotice())
+                }
+                // Back to it, unless the person has gone somewhere else since.
+                if (wasCurrent && _state.value.currentId == movedTo) restore(before)
+                done.completeExceptionally(e)
+                return@launch
             }
+            if (owner != userId) return@launch
+            deleting.remove(id)
+            done.complete(Unit)
+            store.deleteChat(owner, id)
+            refreshChats()
         }
     }
 
+    /** Gives a chat a new name at once, and takes it back if the server could not save it. */
     fun renameChat(id: String, title: String) {
         val clean = title.trim()
-        if (clean.isEmpty() || refuseOffline()) return
+        if (clean.isEmpty() || isDraftChat(id) || refuseOffline()) return
+        val old = _state.value.chats.firstOrNull { it.id == id }?.title ?: return
+        if (clean == old) return
+        val owner = userId
+        setTitle(id, clean)
         viewModelScope.launch {
             try {
-                api.renameChat(id, clean)
-                _state.update { s -> s.copy(chats = s.chats.map { if (it.id == id) it.copy(title = clean) else it }) }
-                store.saveChats(userId, _state.value.chats)
+                titles.save(id, from = old, to = clean, revert = { setTitle(id, it) }) { api.renameChat(id, it) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _state.update { it.copy(notice = e.toNotice()) }
             }
+            if (owner == userId) storeChats()
         }
+    }
+
+    private fun setTitle(id: String, title: String) {
+        _state.update { s -> s.copy(chats = s.chats.map { if (it.id == id) it.copy(title = title) else it }) }
+    }
+
+    /** Stores the list on screen. A chat stays in the copy until its deletion is confirmed. */
+    private suspend fun storeChats() {
+        store.saveChats(userId, _state.value.chats.filterNot { isDraftChat(it.id) } + deleting.values)
     }
 
     // --- export and import -------------------------------------------------------------------
@@ -403,6 +553,7 @@ class ChatViewModel(
     fun exportChat(id: String) {
         if (transferJob?.isActive == true || refuseOffline()) return
         val title = _state.value.chats.firstOrNull { it.id == id }?.title.orEmpty()
+        if (isDraftChat(id)) return showNotice(Notice.NothingToExport)
         transferJob = viewModelScope.launch {
             try {
                 exported = api.exportChat(id)
@@ -464,12 +615,20 @@ class ChatViewModel(
         }
     }
 
-    /** The chat list from the server, which is also stored. Chats that are no longer on it are dropped. */
-    private suspend fun fetchChats(): List<ChatSummary> =
-        api.chats().also { chats ->
-            store.saveChats(userId, chats)
-            store.keepChats(userId, chats.map { it.id })
-        }
+    /**
+     * The chat list from the server, which is also stored. Chats that are no longer on it are dropped.
+     * What is returned has the changes still being saved applied, so that a refresh does not bring back
+     * a chat being deleted, undo a rename or drop a chat being made.
+     */
+    private suspend fun fetchChats(): List<ChatSummary> {
+        val chats = api.chats()
+        store.saveChats(userId, chats)
+        store.keepChats(userId, chats.map { it.id })
+        return _state.value.chats.filter { it.id in drafts } +
+            chats.filterNot { it.id in deleting }.map { chat ->
+                titles.pending(chat.id)?.let { chat.copy(title = it) } ?: chat
+            }
+    }
 
     private suspend fun refreshChats() {
         try {
@@ -503,12 +662,25 @@ class ChatViewModel(
 
         if (isFirstMessage && clean.isNotEmpty()) generateTitle(chatId, clean)
 
+        val draft = drafts[chatId]
         val thinking = if (s.deepThink) Thinking.High else Thinking.Medium
         val owner = userId
         val reply = StringBuilder()
         streamJob = viewModelScope.launch {
+            var target = chatId
             try {
-                api.streamReply(chatId, OutgoingMessage(clean, files), thinking).collect { event ->
+                if (draft != null) {
+                    // The chat is still being made. If that fails, what was written goes back.
+                    target = try {
+                        draft.await()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        _state.update { it.copy(pending = files, returnedText = clean.ifEmpty { null }) }
+                        return@launch
+                    }
+                }
+                api.streamReply(target, OutgoingMessage(clean, files), thinking).collect { event ->
                     when (event) {
                         is StreamEvent.Text -> {
                             reply.append(event.text)
@@ -534,7 +706,7 @@ class ChatViewModel(
                             StoredMessage("user", clean, files.map { it.mimeType }),
                             StoredMessage("model", reply.toString(), emptyList()),
                         )
-                        store.appendMessages(owner, chatId, turn)
+                        store.appendMessages(owner, target, turn)
                     }
                     refreshChats()
                 }
@@ -553,12 +725,15 @@ class ChatViewModel(
 
     /** Names a new chat from its first message. Runs on its own so Stop does not cancel it. */
     private fun generateTitle(chatId: String, firstMessage: String) {
+        val draft = drafts[chatId]
         viewModelScope.launch {
             try {
-                val title = api.titleFor(chatId, firstMessage.take(1000))
-                if (title.isNotBlank()) {
-                    _state.update { s -> s.copy(chats = s.chats.map { if (it.id == chatId) it.copy(title = title) else it }) }
-                    store.saveChats(userId, _state.value.chats)
+                val id = draft?.await() ?: chatId
+                val title = api.titleFor(id, firstMessage.take(1000))
+                // A name the person gave meanwhile wins.
+                if (title.isNotBlank() && titles.pending(id) == null) {
+                    setTitle(id, title)
+                    storeChats()
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -620,6 +795,10 @@ class ChatViewModel(
 
     fun showNotice(notice: Notice) {
         _state.update { it.copy(notice = notice) }
+    }
+
+    fun textReturned() {
+        _state.update { it.copy(returnedText = null) }
     }
 
     fun noticeShown() {

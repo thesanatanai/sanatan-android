@@ -261,20 +261,25 @@ private fun ChatRow(
             selectedTextColor = MaterialTheme.colorScheme.onSurface,
             unselectedTextColor = MaterialTheme.colorScheme.onSurface,
         ),
-        badge = {
-            Box {
-                IconButton(onClick = { menu = true }, modifier = Modifier.size(32.dp)) {
-                    Icon(
-                        Icons.Filled.MoreVert,
-                        contentDescription = strings.menu,
-                        modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text(strings.renameChat) }, onClick = { menu = false; onRename() })
-                    DropdownMenuItem(text = { Text(strings.exportChat) }, onClick = { menu = false; onExport() })
-                    DropdownMenuItem(text = { Text(strings.deleteChat) }, onClick = { menu = false; onDelete() })
+        // A chat still being made cannot be renamed, exported or deleted yet.
+        badge = if (isDraftChat(chat.id)) {
+            null
+        } else {
+            {
+                Box {
+                    IconButton(onClick = { menu = true }, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            Icons.Filled.MoreVert,
+                            contentDescription = strings.menu,
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text(strings.renameChat) }, onClick = { menu = false; onRename() })
+                        DropdownMenuItem(text = { Text(strings.exportChat) }, onClick = { menu = false; onExport() })
+                        DropdownMenuItem(text = { Text(strings.deleteChat) }, onClick = { menu = false; onDelete() })
+                    }
                 }
             }
         },

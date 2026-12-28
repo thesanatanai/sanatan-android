@@ -82,7 +82,7 @@ fun ChatScreen(
     // An enhanced prompt that arrived after the draft had changed.
     var suggestion by rememberSaveable { mutableStateOf<String?>(null) }
     // Search belongs to one chat: opening another closes it.
-    val search = remember(state.currentId) { ChatSearchState() }
+    val search = remember(state.viewKey) { ChatSearchState() }
     SideEffect { search.update(state.messages) }
     BackHandler(enabled = search.open) { search.close() }
 
@@ -113,6 +113,14 @@ fun ChatScreen(
         vm::saveExport,
     )
 
+    // A message that could not be sent comes back, ahead of anything typed since.
+    state.returnedText?.let { text ->
+        LaunchedEffect(text) {
+            draft = if (draft.isBlank()) text else "$text $draft"
+            vm.textReturned()
+        }
+    }
+
     state.exportName?.let { name ->
         LaunchedEffect(name) {
             try {
@@ -127,7 +135,7 @@ fun ChatScreen(
 
     val reader = remember { ReadAloud(context) { vm.showNotice(Notice.ReadAloudUnavailable) } }
     DisposableEffect(reader) { onDispose { reader.release() } }
-    DisposableEffect(state.currentId) { onDispose { reader.stop() } }
+    DisposableEffect(state.viewKey) { onDispose { reader.stop() } }
 
     var photo by rememberSaveable { mutableStateOf<String?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
@@ -249,7 +257,7 @@ fun ChatScreen(
                             onPrompt = { vm.send(it) },
                         )
                         // Keyed by chat, so each one opens at its newest message.
-                        else -> key(state.currentId) {
+                        else -> key(state.viewKey) {
                             MessageList(
                                 state.messages,
                                 search.target,

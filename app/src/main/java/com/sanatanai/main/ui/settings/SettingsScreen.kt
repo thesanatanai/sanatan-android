@@ -146,14 +146,10 @@ fun SettingsScreen(vm: SettingsViewModel, prefs: Prefs, updater: UpdateManager, 
                 )
                 SacredButton(
                     onClick = { vm.saveName(name) },
-                    enabled = name.isNotBlank() && name.trim() != user.name && !state.savingName,
+                    enabled = name.isNotBlank() && name.trim() != user.name,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    if (state.savingName) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                    } else {
-                        Text(strings.save, style = MaterialTheme.typography.labelLarge)
-                    }
+                    Text(strings.save, style = MaterialTheme.typography.labelLarge)
                 }
             }
 
