@@ -35,11 +35,17 @@ class RemoteAuthApi(private val http: ApiHttp) : AuthApi {
         http.body(post("v1", "auth", "logout", body = JSONObject().put("refreshToken", refreshToken)))
     }
 
-    override suspend fun logoutAll(accessToken: String, otp: String) {
-        http.body(post("v1", "auth", "logout-all", body = JSONObject().put("otp", otp), token = accessToken))
+    override suspend fun logoutAll(accessToken: String, proof: Proof) {
+        http.body(post("v1", "auth", "logout-all", body = proof.toJson(), token = accessToken))
     }
 
     private companion object {
         const val DEFAULT_RESEND_SECONDS = 120
     }
+}
+
+/** The body of a request that needs proof: `{ "otp" }` or `{ "credential" }`, never both. */
+internal fun Proof.toJson(): JSONObject = when (this) {
+    is Proof.Code -> JSONObject().put("otp", otp)
+    is Proof.Google -> JSONObject().put("credential", idToken)
 }

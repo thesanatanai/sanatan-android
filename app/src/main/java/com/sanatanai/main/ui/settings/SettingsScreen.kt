@@ -50,6 +50,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -57,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sanatanai.main.BuildConfig
+import com.sanatanai.main.data.ConfirmAction
 import com.sanatanai.main.data.Prefs
 import com.sanatanai.main.data.ThemeMode
 import com.sanatanai.main.data.UpdateManager
@@ -64,6 +66,7 @@ import com.sanatanai.main.data.UpdateState
 import com.sanatanai.main.data.User
 import com.sanatanai.main.ui.LocalStrings
 import com.sanatanai.main.ui.chat.Initials
+import com.sanatanai.main.ui.common.GoogleButtonLabel
 import com.sanatanai.main.ui.common.SacredButton
 import com.sanatanai.main.ui.common.privacyUrl
 import com.sanatanai.main.ui.common.sanatanFieldColors
@@ -289,7 +292,7 @@ fun SettingsScreen(vm: SettingsViewModel, prefs: Prefs, updater: UpdateManager, 
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 ) { Text(strings.signOut, style = MaterialTheme.typography.labelLarge) }
                 TextButton(
-                    onClick = { vm.startVerification(VerifyAction.SignOutEverywhere) },
+                    onClick = { vm.startVerification(ConfirmAction.SignOutEverywhere) },
                     enabled = !state.signingOut,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(strings.signOutEverywhere, color = MaterialTheme.colorScheme.error) }
@@ -308,7 +311,7 @@ fun SettingsScreen(vm: SettingsViewModel, prefs: Prefs, updater: UpdateManager, 
                             TextButton(
                                 onClick = {
                                     confirming = false
-                                    vm.startVerification(VerifyAction.DeleteAccount)
+                                    vm.startVerification(ConfirmAction.DeleteAccount)
                                 },
                             ) { Text(strings.deleteAccount, color = MaterialTheme.colorScheme.error) }
                         },
@@ -321,38 +324,55 @@ fun SettingsScreen(vm: SettingsViewModel, prefs: Prefs, updater: UpdateManager, 
     }
 }
 
-/** Asks for the code emailed to the person before signing out everywhere or deleting the account. */
+/** Asks the person to prove who they are before signing out everywhere or deleting the account. */
 @Composable
 private fun VerifyDialog(vm: SettingsViewModel, verification: Verification, busy: Boolean) {
     val strings = LocalStrings.current
+    val context = LocalContext.current
     val action = when (verification.action) {
-        VerifyAction.SignOutEverywhere -> strings.signOutEverywhere
-        VerifyAction.DeleteAccount -> strings.deleteAccount
+        ConfirmAction.SignOutEverywhere -> strings.signOutEverywhere
+        ConfirmAction.DeleteAccount -> strings.deleteAccount
     }
     AlertDialog(
         onDismissRequest = vm::cancelVerification,
         title = { Text(strings.verifyTitle) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(strings.otpSentTo.format(verification.email))
-                OutlinedTextField(
-                    value = verification.otp,
-                    onValueChange = vm::onOtp,
-                    label = { Text(strings.otpLabel) },
-                    singleLine = true,
-                    enabled = !busy,
-                    colors = sanatanFieldColors(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { vm.verify() }),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                if (vm.googleEnabled) {
+                    Text(strings.verifyChoose.format(verification.email))
+                    OutlinedButton(
+                        onClick = { vm.verifyWithGoogle(context) },
+                        enabled = !busy,
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    ) { GoogleButtonLabel(strings.verifyWithGoogle) }
+                }
+                if (verification.codeSent) {
+                    Text(strings.otpSentTo.format(verification.email))
+                    OutlinedTextField(
+                        value = verification.otp,
+                        onValueChange = vm::onOtp,
+                        label = { Text(strings.otpLabel) },
+                        singleLine = true,
+                        enabled = !busy,
+                        colors = sanatanFieldColors(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { vm.verify() }),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 verification.error?.let { Text(it.text(strings), color = MaterialTheme.colorScheme.error) }
-                TextButton(onClick = vm::sendCode, enabled = !busy && !verification.sending) { Text(strings.resendOtp) }
+                TextButton(onClick = vm::sendCode, enabled = !busy && !verification.sending) {
+                    Text(if (verification.codeSent) strings.resendOtp else strings.sendOtp)
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = vm::verify, enabled = !busy && verification.otp.length == 6) {
-                Text(action, color = MaterialTheme.colorScheme.error)
+            if (verification.codeSent) {
+                TextButton(onClick = vm::verify, enabled = !busy && verification.otp.length == 6) {
+                    Text(action, color = MaterialTheme.colorScheme.error)
+                }
             }
         },
         dismissButton = { TextButton(onClick = vm::cancelVerification, enabled = !busy) { Text(strings.cancel) } },

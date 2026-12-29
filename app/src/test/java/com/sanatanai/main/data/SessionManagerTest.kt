@@ -43,11 +43,11 @@ private class FakeAuthApi : AuthApi {
         if (logoutFails) throw NetworkException()
         loggedOut = refreshToken
     }
-    var usedOtp: String? = null
-    override suspend fun logoutAll(accessToken: String, otp: String) {
-        if (otp != "654321") throw ApiException(400, "otp_invalid", "OTP Invalid")
+    var usedProof: Proof? = null
+    override suspend fun logoutAll(accessToken: String, proof: Proof) {
+        if (proof is Proof.Code && proof.otp != "654321") throw ApiException(400, "otp_invalid", "OTP Invalid")
         loggedOutAll = accessToken
-        usedOtp = otp
+        usedProof = proof
     }
 }
 
@@ -206,7 +206,7 @@ class SessionManagerTest {
     fun aWrongCodeKeepsTheSession() = runBlocking {
         val m = manager()
         m.verifyOtp("ana@example.com", "123456", "en")
-        val failure = runCatching { m.signOutEverywhere("000000") }.exceptionOrNull()
+        val failure = runCatching { m.signOutEverywhere(Proof.Code("000000")) }.exceptionOrNull()
         assertEquals("otp_invalid", (failure as ApiException).code)
         assertEquals("refresh-1", store.token)
         assertEquals(SessionState.SignedIn(ANA), m.state.value)
@@ -216,10 +216,19 @@ class SessionManagerTest {
     fun signOutEverywhereUsesTheAccessToken() = runBlocking {
         val m = manager()
         m.verifyOtp("ana@example.com", "123456", "en")
-        m.signOutEverywhere("654321")
-        assertEquals("654321", api.usedOtp)
+        m.signOutEverywhere(Proof.Code("654321"))
+        assertEquals(Proof.Code("654321"), api.usedProof)
         assertEquals("access-1", api.loggedOutAll)
         assertNull(api.loggedOut)
+        assertEquals(SessionState.SignedOut, m.state.value)
+    }
+
+    @Test
+    fun signOutEverywhereCanBeProvedWithGoogle() = runBlocking {
+        val m = manager()
+        m.verifyOtp("ana@example.com", "123456", "en")
+        m.signOutEverywhere(Proof.Google("id-token"))
+        assertEquals(Proof.Google("id-token"), api.usedProof)
         assertEquals(SessionState.SignedOut, m.state.value)
     }
 

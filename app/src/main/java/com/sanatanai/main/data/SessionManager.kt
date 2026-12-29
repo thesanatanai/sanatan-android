@@ -8,6 +8,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+/** What a signed-in person is asked to prove themselves again for, by the API's name for it. */
+enum class ConfirmAction(val wire: String) { SignOutEverywhere("logout_all"), DeleteAccount("delete_account") }
+
+/** The proof: the code emailed for that action, or a Google ID token made with its nonce. */
+sealed interface Proof {
+    data class Code(val otp: String) : Proof
+    data class Google(val idToken: String) : Proof
+}
+
 /** The auth endpoints, called in bearer mode (`X-Auth-Mode: bearer`). */
 interface AuthApi {
     /** Returns the number of seconds until another code may be requested. */
@@ -16,7 +25,7 @@ interface AuthApi {
     suspend fun signInWithGoogle(idToken: String, locale: String): AuthTokens
     suspend fun refresh(refreshToken: String): AuthTokens
     suspend fun logout(refreshToken: String)
-    suspend fun logoutAll(accessToken: String, otp: String)
+    suspend fun logoutAll(accessToken: String, proof: Proof)
 }
 
 /** Where the refresh token lives between launches. */
@@ -149,16 +158,16 @@ class SessionManager(
     }
 
     /**
-     * Ends every session of the account, this one included. [otp] is the code emailed to the person.
+     * Ends every session of the account, this one included. [proof] shows it is really the person.
      * Unlike [signOut] it throws when the server did not do it, and this device stays signed in.
      */
-    suspend fun signOutEverywhere(otp: String) {
+    suspend fun signOutEverywhere(proof: Proof) {
         val token = accessToken()
         try {
-            api.logoutAll(token, otp)
+            api.logoutAll(token, proof)
         } catch (e: ApiException) {
             if (e.status != 401) throw e
-            api.logoutAll(accessTokenAfterUnauthorized(token), otp)
+            api.logoutAll(accessTokenAfterUnauthorized(token), proof)
         }
         lock.withLock { endSession() }
     }

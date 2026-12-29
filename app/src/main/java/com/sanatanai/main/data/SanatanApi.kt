@@ -64,9 +64,18 @@ class SanatanApi(private val http: ApiHttp, private val session: SessionManager)
         return parseObject(send("PATCH", "v1", "me", body = body)).toUser()
     }
 
-    /** Removes the account and everything saved with it. [otp] is the code emailed to the person. */
-    suspend fun deleteAccount(otp: String) {
-        send("DELETE", "v1", "me", body = JSONObject().put("otp", otp))
+    /** Emails the account a code that works only for [action]. */
+    suspend fun requestConfirmCode(action: ConfirmAction) {
+        send("POST", "v1", "auth", "confirm", "code", body = JSONObject().put("action", action.wire))
+    }
+
+    /** A one-time value for the Google sign-in that confirms [action]. */
+    suspend fun confirmNonce(action: ConfirmAction): String =
+        parseObject(send("POST", "v1", "auth", "confirm", "google", body = JSONObject().put("action", action.wire))).str("nonce")
+
+    /** Removes the account and everything saved with it. [proof] shows it is really the person. */
+    suspend fun deleteAccount(proof: Proof) {
+        send("DELETE", "v1", "me", body = proof.toJson())
     }
 
     suspend fun memories(): List<String> = parseArray(send("GET", "v1", "me", "memories")).strings()

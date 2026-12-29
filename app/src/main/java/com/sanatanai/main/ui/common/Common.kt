@@ -9,11 +9,14 @@ import android.net.Uri
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.SegmentedButtonColors
 import androidx.compose.runtime.Composable
@@ -33,6 +36,14 @@ fun Logo(size: Dp = 96.dp, modifier: Modifier = Modifier) {
         contentDescription = null,
         modifier = modifier.size(size),
     )
+}
+
+/** The Google "G" and a label, for every button that signs in or verifies with Google. */
+@Composable
+fun GoogleButtonLabel(text: String) {
+    Image(painterResource(R.drawable.ic_google), contentDescription = null, modifier = Modifier.size(20.dp))
+    Spacer(Modifier.width(12.dp))
+    Text(text, style = MaterialTheme.typography.labelLarge)
 }
 
 /** Outlined fields: a quiet hairline that turns saffron on focus. */

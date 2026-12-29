@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sanatanai.main.ui.LocalStrings
+import com.sanatanai.main.ui.common.GoogleButtonLabel
 import com.sanatanai.main.ui.common.Logo
 import com.sanatanai.main.ui.common.SacredButton
 import com.sanatanai.main.ui.common.Wordmark
@@ -95,7 +96,7 @@ fun SignInScreen(
                     shape = CircleShape,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                ) { Text(strings.googleLogin, style = MaterialTheme.typography.labelLarge) }
+                ) { GoogleButtonLabel(strings.googleLogin) }
                 Row(
                     Modifier.padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,

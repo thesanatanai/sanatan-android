@@ -28,6 +28,8 @@ sealed interface Notice {
     data object InvalidOtp : Notice
     data object WrongOtp : Notice
     data object ExpiredOtp : Notice
+    data object GoogleMismatch : Notice
+    data object GoogleFailed : Notice
     data object SignInFailed : Notice
     data object Saved : Notice
     data object MemoryDeleted : Notice
@@ -46,10 +48,12 @@ fun Throwable.toNotice(): Notice = when (this) {
     else -> Notice.Generic
 }
 
-/** For the code that confirms a destructive action. */
+/** For the proof asked before a destructive action. */
 fun Throwable.toVerificationNotice(): Notice = when {
     this is ApiException && code == "otp_invalid" -> Notice.WrongOtp
     this is ApiException && code == "otp_expired" -> Notice.ExpiredOtp
+    this is ApiException && code == "google_mismatch" -> Notice.GoogleMismatch
+    this is ApiException && (code == "google_invalid" || code == "google_expired") -> Notice.GoogleFailed
     // The server says whether a code is already on its way or the email is locked.
     this is ApiException && status == 429 -> Notice.Server(message)
     else -> toNotice()
@@ -79,6 +83,8 @@ fun Notice.text(strings: Strings): String = when (this) {
     Notice.InvalidOtp -> strings.errorInvalidOtp
     Notice.WrongOtp -> strings.errorWrongOtp
     Notice.ExpiredOtp -> strings.errorExpiredOtp
+    Notice.GoogleMismatch -> strings.errorGoogleMismatch
+    Notice.GoogleFailed -> strings.errorGoogleFailed
     Notice.SignInFailed -> strings.errorSignIn
     Notice.Saved -> strings.saved
     Notice.MemoryDeleted -> strings.memoryDeleted
