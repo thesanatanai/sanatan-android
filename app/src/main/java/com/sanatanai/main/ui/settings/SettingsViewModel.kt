@@ -11,6 +11,7 @@ import com.sanatanai.main.data.SessionState
 import com.sanatanai.main.data.User
 import com.sanatanai.main.ui.Notice
 import com.sanatanai.main.ui.toNotice
+import com.sanatanai.main.ui.toVerificationNotice
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,10 +20,23 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** What the emailed code is being asked for. */
+enum class VerifyAction { SignOutEverywhere, DeleteAccount }
+
+data class Verification(
+    val action: VerifyAction,
+    val email: String,
+    val otp: String = "",
+    val sending: Boolean = false,
+    val error: Notice? = null,
+)
+
 data class SettingsUiState(
     /** Null until loaded. */
     val memories: List<String>? = null,
     val signingOut: Boolean = false,
+    /** Not null while the person is asked for the emailed code. */
+    val verification: Verification? = null,
     val notice: Notice? = null,
 )
 
@@ -155,29 +169,71 @@ class SettingsViewModel(
         }
     }
 
-    fun signOut(everywhere: Boolean) {
+    fun signOut() {
         if (_state.value.signingOut) return
         _state.update { it.copy(signingOut = true) }
         viewModelScope.launch {
-            session.signOut(everywhere)
+            session.signOut()
             _state.update { it.copy(signingOut = false) }
         }
     }
 
-    fun deleteAccount() {
+    /** Emails a code and asks for it. Nothing happens to the account until it is entered. */
+    fun startVerification(action: VerifyAction) {
+        val email = user?.email ?: return
         if (_state.value.signingOut) return
-        _state.update { it.copy(signingOut = true) }
+        _state.update { it.copy(verification = Verification(action, email)) }
+        sendCode()
+    }
+
+    fun sendCode() {
+        val current = _state.value.verification ?: return
+        if (current.sending) return
+        editVerification { it.copy(sending = true, error = null) }
         viewModelScope.launch {
             try {
-                api.deleteAccount()
-                session.forget()
-                _state.update { it.copy(signingOut = false) }
+                session.requestOtp(current.email)
+                editVerification { it.copy(sending = false) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(signingOut = false, notice = e.toNotice()) }
+                editVerification { it.copy(sending = false, error = e.toVerificationNotice()) }
             }
         }
+    }
+
+    fun onOtp(value: String) = editVerification { it.copy(otp = value.filter(Char::isDigit).take(6), error = null) }
+
+    fun cancelVerification() {
+        if (!_state.value.signingOut) _state.update { it.copy(verification = null) }
+    }
+
+    fun verify() {
+        val current = _state.value.verification ?: return
+        if (current.otp.length != 6 || _state.value.signingOut) return
+        _state.update { it.copy(signingOut = true) }
+        editVerification { it.copy(error = null) }
+        viewModelScope.launch {
+            try {
+                when (current.action) {
+                    VerifyAction.SignOutEverywhere -> session.signOutEverywhere(current.otp)
+                    VerifyAction.DeleteAccount -> {
+                        api.deleteAccount(current.otp)
+                        session.forget()
+                    }
+                }
+                _state.update { it.copy(signingOut = false, verification = null) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(signingOut = false) }
+                editVerification { it.copy(error = e.toVerificationNotice()) }
+            }
+        }
+    }
+
+    private fun editVerification(change: (Verification) -> Verification) {
+        _state.update { it.copy(verification = it.verification?.let(change)) }
     }
 
     fun noticeShown() {

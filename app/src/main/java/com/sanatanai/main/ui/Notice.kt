@@ -26,6 +26,8 @@ sealed interface Notice {
     data object CameraUnavailable : Notice
     data object InvalidEmail : Notice
     data object InvalidOtp : Notice
+    data object WrongOtp : Notice
+    data object ExpiredOtp : Notice
     data object SignInFailed : Notice
     data object Saved : Notice
     data object MemoryDeleted : Notice
@@ -42,6 +44,15 @@ fun Throwable.toNotice(): Notice = when (this) {
         else -> Notice.Generic
     }
     else -> Notice.Generic
+}
+
+/** For the code that confirms a destructive action. */
+fun Throwable.toVerificationNotice(): Notice = when {
+    this is ApiException && code == "otp_invalid" -> Notice.WrongOtp
+    this is ApiException && code == "otp_expired" -> Notice.ExpiredOtp
+    // The server says whether a code is already on its way or the email is locked.
+    this is ApiException && status == 429 -> Notice.Server(message)
+    else -> toNotice()
 }
 
 fun Notice.text(strings: Strings): String = when (this) {
@@ -66,6 +77,8 @@ fun Notice.text(strings: Strings): String = when (this) {
     Notice.CameraUnavailable -> strings.cameraUnavailable
     Notice.InvalidEmail -> strings.errorInvalidEmail
     Notice.InvalidOtp -> strings.errorInvalidOtp
+    Notice.WrongOtp -> strings.errorWrongOtp
+    Notice.ExpiredOtp -> strings.errorExpiredOtp
     Notice.SignInFailed -> strings.errorSignIn
     Notice.Saved -> strings.saved
     Notice.MemoryDeleted -> strings.memoryDeleted

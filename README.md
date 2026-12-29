@@ -41,7 +41,7 @@ This is the native Android app for [Sanatan AI](https://github.com/thesanatanai/
 - **Offline reading**: chat titles, times and your basic profile are stored, so saved chats open read-only without a connection; sending is off until the server answers again.
 - **Local copy** of opened chats and of memories (SQLite). An opened chat appears at once and is then updated from the server; sending waits until that update succeeds. While connected, the first chat at launch comes from the server. Signing out wipes the copy.
 - **Rich replies**: Markdown (headings, lists, tables, quotes, code with a copy button), **Mermaid diagrams** drawn on the device (tap one to zoom), **maths** (inline and display), code with **syntax colouring**, and Sanatan AI's own blocks: shlokas (`<gita>`), canvases, timelines, badges, meters and tap-to-send follow-up buttons.
-- **Settings**: name, language (saved on your account), theme, AI memories, update preferences, and sign out of this device or all devices, or delete the account.
+- **Settings**: name, language (saved on your account), theme, AI memories, update preferences, and sign out of this device or all devices, or delete the account (the last two ask for a code emailed to you).
 - **Calendar and Gita**: two buttons at the bottom of the chat drawer open [Sanatan Calendar](https://calendar.shivam.click) and the [Bhagavad Gita viewer](https://shivamsharma999.github.io/gita) in the browser.
 - **Opens site links**: links to the chat page, `https://sanatan.shivam.click/app`, open this app, and `/app/{id}` opens that chat, see [Opening site links](#opening-site-links).
 - **Automatic updates**: the app keeps itself on the latest stable GitHub release (see [Automatic updates](#automatic-updates)).

@@ -35,8 +35,8 @@ class RemoteAuthApi(private val http: ApiHttp) : AuthApi {
         http.body(post("v1", "auth", "logout", body = JSONObject().put("refreshToken", refreshToken)))
     }
 
-    override suspend fun logoutAll(accessToken: String) {
-        http.body(post("v1", "auth", "logout-all", body = JSONObject(), token = accessToken))
+    override suspend fun logoutAll(accessToken: String, otp: String) {
+        http.body(post("v1", "auth", "logout-all", body = JSONObject().put("otp", otp), token = accessToken))
     }
 
     private companion object {

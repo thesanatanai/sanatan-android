@@ -43,7 +43,12 @@ private class FakeAuthApi : AuthApi {
         if (logoutFails) throw NetworkException()
         loggedOut = refreshToken
     }
-    override suspend fun logoutAll(accessToken: String) { loggedOutAll = accessToken }
+    var usedOtp: String? = null
+    override suspend fun logoutAll(accessToken: String, otp: String) {
+        if (otp != "654321") throw ApiException(400, "otp_invalid", "OTP Invalid")
+        loggedOutAll = accessToken
+        usedOtp = otp
+    }
 }
 
 class SessionManagerTest {
@@ -198,10 +203,21 @@ class SessionManagerTest {
     }
 
     @Test
+    fun aWrongCodeKeepsTheSession() = runBlocking {
+        val m = manager()
+        m.verifyOtp("ana@example.com", "123456", "en")
+        val failure = runCatching { m.signOutEverywhere("000000") }.exceptionOrNull()
+        assertEquals("otp_invalid", (failure as ApiException).code)
+        assertEquals("refresh-1", store.token)
+        assertEquals(SessionState.SignedIn(ANA), m.state.value)
+    }
+
+    @Test
     fun signOutEverywhereUsesTheAccessToken() = runBlocking {
         val m = manager()
         m.verifyOtp("ana@example.com", "123456", "en")
-        m.signOut(everywhere = true)
+        m.signOutEverywhere("654321")
+        assertEquals("654321", api.usedOtp)
         assertEquals("access-1", api.loggedOutAll)
         assertNull(api.loggedOut)
         assertEquals(SessionState.SignedOut, m.state.value)

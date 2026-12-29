@@ -16,7 +16,7 @@ interface AuthApi {
     suspend fun signInWithGoogle(idToken: String, locale: String): AuthTokens
     suspend fun refresh(refreshToken: String): AuthTokens
     suspend fun logout(refreshToken: String)
-    suspend fun logoutAll(accessToken: String)
+    suspend fun logoutAll(accessToken: String, otp: String)
 }
 
 /** Where the refresh token lives between launches. */
@@ -135,22 +135,30 @@ class SessionManager(
         _state.value = current.copy(user = user)
     }
 
-    suspend fun signOut(everywhere: Boolean = false) {
+    /** Signs out this device. It always works locally, even offline. */
+    suspend fun signOut() {
         val refreshToken = store.read()
         try {
-            val token = if (everywhere) {
-                try { accessToken() } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
-            } else {
-                null
-            }
-            when {
-                token != null -> api.logoutAll(token)
-                refreshToken != null -> api.logout(refreshToken)
-            }
+            if (refreshToken != null) api.logout(refreshToken)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // Signing out must always work locally, even offline.
+            // The session then expires by itself.
+        }
+        lock.withLock { endSession() }
+    }
+
+    /**
+     * Ends every session of the account, this one included. [otp] is the code emailed to the person.
+     * Unlike [signOut] it throws when the server did not do it, and this device stays signed in.
+     */
+    suspend fun signOutEverywhere(otp: String) {
+        val token = accessToken()
+        try {
+            api.logoutAll(token, otp)
+        } catch (e: ApiException) {
+            if (e.status != 401) throw e
+            api.logoutAll(accessTokenAfterUnauthorized(token), otp)
         }
         lock.withLock { endSession() }
     }

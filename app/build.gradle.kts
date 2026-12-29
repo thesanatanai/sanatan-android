@@ -35,7 +35,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = config("APP_VERSION_CODE", "1").toInt()
-        versionName = config("APP_VERSION_NAME", "1.0.0")
+        versionName = config("APP_VERSION_NAME", "1.1.0")
 
         buildConfigField("String", "SITE_URL", quoted(config("SANATAN_SITE_URL", "https://sanatan.shivam.click")))
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", quoted(config("GOOGLE_WEB_CLIENT_ID")))
