@@ -254,7 +254,7 @@ fun ChatScreen(
                         )
                         state.messages.isEmpty() -> EmptyChat(
                             name = user.name.trim().substringBefore(' ').ifBlank { strings.guestName },
-                            onPrompt = { vm.send(it) },
+                            onPrompt = vm::sendSuggestion,
                         )
                         // Keyed by chat, so each one opens at its newest message.
                         else -> key(state.viewKey) {
@@ -263,7 +263,8 @@ fun ChatScreen(
                                 search.target,
                                 reading = reader.speaking,
                                 onRead = { reader.toggle(it.key, it.text) },
-                                onChatButton = { vm.send(it) },
+                                onChatButton = vm::sendSuggestion,
+                                onRetry = vm::retry,
                             )
                         }
                     }

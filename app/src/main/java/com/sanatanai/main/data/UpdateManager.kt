@@ -89,6 +89,10 @@ class UpdateManager(
     @Volatile
     private var installing: AppRelease? = null
 
+    /** Android's "install this update?" screen, held until the app is in front. Main thread only. */
+    private var confirmation: Intent? = null
+    private var inForeground = false
+
     private val updatesDir get() = File(context.cacheDir, "updates")
 
     /** Called when the app starts. Does nothing if it already checked recently. */
@@ -137,9 +141,18 @@ class UpdateManager(
         runCatching { context.startActivity(intent) }
     }
 
-    /** The person came back from the settings page: carry on if they allowed installs. */
+    /**
+     * The app is in front again. Shows an install confirmation that arrived meanwhile, and carries on
+     * if the person allowed installs on the settings page.
+     */
     fun onResume() {
+        inForeground = true
+        openConfirmation(context)
         if (_state.value is UpdateState.NeedsPermission && canInstall()) update()
+    }
+
+    fun onPause() {
+        inForeground = false
     }
 
     /** Called by [InstallResultReceiver] with what Android says about the install. */
@@ -148,29 +161,43 @@ class UpdateManager(
         when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 // Android wants the person to confirm. Show its screen; the result arrives here again.
+                // Android silently drops a screen opened from the background, so there it waits for onResume().
                 val confirm = confirmationIntent(intent)
                 if (confirm == null) {
                     failed(UpdateFailure.Install, release, userInitiated = true, prompt = true)
                     return
                 }
-                try {
-                    receiverContext.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                } catch (e: Exception) {
-                    failed(UpdateFailure.Install, release, userInitiated = true, prompt = true)
-                }
+                confirmation = confirm
+                if (inForeground) openConfirmation(receiverContext)
             }
             // The new version is now in place and this process is about to be replaced.
             PackageInstaller.STATUS_SUCCESS -> {
+                confirmation = null
                 installing = null
                 _promptVisible.value = false
                 _state.value = UpdateState.Idle
             }
             // The person dismissed Android's confirmation. Keep the file so they can install it later.
             PackageInstaller.STATUS_FAILURE_ABORTED -> {
+                confirmation = null
                 _promptVisible.value = false
                 _state.value = release?.let { UpdateState.Ready(it) } ?: UpdateState.Idle
             }
-            else -> failed(UpdateFailure.Install, release, userInitiated = true, prompt = true)
+            else -> {
+                confirmation = null
+                failed(UpdateFailure.Install, release, userInitiated = true, prompt = true)
+            }
+        }
+    }
+
+    private fun openConfirmation(from: Context) {
+        val confirm = confirmation ?: return
+        confirmation = null
+        try {
+            from.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            val release = installing ?: (_state.value as? UpdateState.Installing)?.release
+            failed(UpdateFailure.Install, release, userInitiated = true, prompt = true)
         }
     }
 

@@ -12,8 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sanatanai.main.data.UpdateFailure
 import com.sanatanai.main.data.UpdateManager
@@ -32,8 +31,11 @@ fun UpdatePrompt(updater: UpdateManager) {
     val visible by updater.promptVisible.collectAsStateWithLifecycle()
     val strings = LocalStrings.current
 
-    // Coming back from Android's "install unknown apps" page continues the update.
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { updater.onResume() }
+    // Coming back to the app continues an update that was waiting for it.
+    LifecycleResumeEffect(updater) {
+        updater.onResume()
+        onPauseOrDispose { updater.onPause() }
+    }
 
     if (!visible) return
 

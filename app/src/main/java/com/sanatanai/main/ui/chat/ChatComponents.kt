@@ -72,6 +72,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -117,6 +118,7 @@ fun MessageList(
     reading: Long?,
     onRead: (UiMessage) -> Unit,
     onChatButton: (String) -> Unit,
+    onRetry: () -> Unit,
 ) {
     val listState = rememberLazyListState()
     val newestFirst = messages.asReversed()
@@ -158,7 +160,7 @@ fun MessageList(
                     }
                     when (message.role) {
                         Role.User -> UserBubble(message, found)
-                        Role.Model -> ModelMessage(message, onChatButton, found, reading == message.key) { onRead(message) }
+                        Role.Model -> ModelMessage(message, onChatButton, onRetry, found, reading == message.key) { onRead(message) }
                     }
                 }
             }
@@ -262,6 +264,7 @@ private fun SearchableText(text: String, search: MessageSearch?) {
 private fun ModelMessage(
     message: UiMessage,
     onChatButton: (String) -> Unit,
+    onRetry: () -> Unit,
     search: MessageSearch?,
     reading: Boolean,
     onRead: () -> Unit,
@@ -278,6 +281,7 @@ private fun ModelMessage(
         message.error?.let {
             Text(it.text(strings), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
         }
+        if (message.canRetry) TextButton(onClick = onRetry) { Text(strings.retry) }
         if (!typing && message.text.isNotBlank()) {
             var copied by remember { mutableStateOf(false) }
             LaunchedEffect(copied) { if (copied) { delay(1500); copied = false } }

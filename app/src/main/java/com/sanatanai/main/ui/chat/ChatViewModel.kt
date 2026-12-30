@@ -48,7 +48,33 @@ data class UiMessage(
     val attachments: List<UiAttachment> = emptyList(),
     val streaming: Boolean = false,
     val error: Notice? = null,
+    /** The message this reply failed to answer can be sent again. */
+    val canRetry: Boolean = false,
 )
+
+/** A message on its way to the server, kept when it fails so that it can be sent again. */
+private data class Turn(
+    val chatId: String,
+    val userKey: Long,
+    val modelKey: Long,
+    val text: String,
+    val files: List<Attachment>,
+    val thinking: Thinking,
+)
+
+/**
+ * Whether these saved messages already end with [turn] and its answer. The server can finish and save
+ * a reply that never reached the phone. [previousReply] is the answer before the turn: an identical
+ * message that was sent earlier must not be taken for this one.
+ */
+private fun List<StoredMessage>.holds(turn: Turn, previousReply: String?): Boolean {
+    val answer = lastOrNull()?.takeIf { it.role == "model" } ?: return false
+    val question = getOrNull(lastIndex - 1)?.takeIf { it.role == "user" } ?: return false
+    if (previousReply != null && answer.text.startsWith(previousReply)) return false
+    // The server joins a message onto an unanswered one before it, so only the end has to match.
+    return question.text.endsWith(turn.text) &&
+        question.attachmentTypes.takeLast(turn.files.size) == turn.files.map { it.mimeType }
+}
 
 /** A new chat that is on screen but that the server has not made yet. */
 fun isDraftChat(id: String) = id.startsWith(DRAFT_PREFIX)
@@ -107,6 +133,7 @@ class ChatViewModel(
     private var streamJob: Job? = null
     private var loadJob: Job? = null
     private var streamGeneration = 0
+    private var failed: Turn? = null
     private var loadedFor: String? = null
     /** A link's chat that is still waiting for the chat list. */
     private var linkedChat: String? = null
@@ -164,6 +191,7 @@ class ChatViewModel(
         reconnectJob?.cancel()
         linkedChat = null
         exported = null
+        failed = null
         drafts.clear()
         deleting.clear()
         _state.value = ChatUiState(deepThink = prefs.deepThink.value)
@@ -643,76 +671,181 @@ class ChatViewModel(
 
     // --- sending ---------------------------------------------------------------------------
 
-    /** Sends the message and streams the answer. Returns false when nothing was sent. */
-    fun send(text: String): Boolean {
+    /** Sends what is in the composer and streams the answer. Returns false when nothing was sent. */
+    fun send(text: String): Boolean = send(text, _state.value.pending)
+
+    /** A tapped `<chat-btn>` or sample prompt sends only its own words. Picked files stay in the composer. */
+    fun sendSuggestion(text: String) {
+        send(text, emptyList())
+    }
+
+    private fun send(text: String, files: List<Attachment>): Boolean {
         val s = _state.value
         val chatId = s.currentId ?: return false
         if (s.offline || s.sync != ChatSync.UpToDate) return false
         val clean = text.trim()
-        if (s.sending || (clean.isEmpty() && s.pending.isEmpty())) return false
+        if (s.sending || (clean.isEmpty() && files.isEmpty())) return false
 
-        val files = s.pending
         val isFirstMessage = s.messages.isEmpty()
-        val userMessage = UiMessage(nextKey++, Role.User, clean, files.map { UiAttachment(it.name) })
-        val modelMessage = UiMessage(nextKey++, Role.Model, "", streaming = true)
+        val thinking = if (s.deepThink) Thinking.High else Thinking.Medium
+        val turn = Turn(chatId, userKey = nextKey++, modelKey = nextKey++, clean, files, thinking)
+        val userMessage = UiMessage(turn.userKey, Role.User, clean, files.map { UiAttachment(it.name) })
+        val modelMessage = UiMessage(turn.modelKey, Role.Model, "", streaming = true)
         val generation = ++streamGeneration
+        failed = null // only the latest message can be sent again
         _state.update {
-            it.copy(messages = it.messages + userMessage + modelMessage, sending = true, pending = emptyList())
+            it.copy(
+                messages = it.messages.map { m -> m.copy(canRetry = false) } + userMessage + modelMessage,
+                sending = true,
+                pending = it.pending - files.toSet(),
+            )
         }
 
         if (isFirstMessage && clean.isNotEmpty()) generateTitle(chatId, clean)
 
         val draft = drafts[chatId]
-        val thinking = if (s.deepThink) Thinking.High else Thinking.Medium
         val owner = userId
-        val reply = StringBuilder()
+        streamJob = viewModelScope.launch { deliver(turn, draft, generation, owner) }
+        return true
+    }
+
+    /**
+     * Sends the failed message again, with the files that are still in the composer. The chat is read
+     * first: when the server saved an answer after all, that is shown and nothing is sent twice.
+     */
+    fun retry() {
+        val turn = failed ?: return
+        val s = _state.value
+        if (s.currentId != turn.chatId || s.sending || s.sync != ChatSync.UpToDate || refuseOffline()) return
+        val at = s.messages.indexOfFirst { it.key == turn.userKey }
+        val reply = s.messages.firstOrNull { it.key == turn.modelKey }
+        if (at < 0 || reply == null) return
+        val previousReply = s.messages.take(at).lastOrNull { it.role == Role.Model && it.text.isNotBlank() }?.text
+        val generation = ++streamGeneration
+        val owner = userId
+        failed = null
+        updateMessage(turn.modelKey) { it.copy(text = "", streaming = true, error = null, canRetry = false) }
+        _state.update { it.copy(sending = true) }
+
+        /** Back to the failed reply, when nothing was sent. */
+        fun giveUp(error: Notice?) {
+            if (generation != streamGeneration) return
+            failed = turn
+            updateMessage(turn.modelKey) { reply.copy(error = error ?: reply.error) }
+            _state.update { it.copy(sending = false) }
+        }
+
         streamJob = viewModelScope.launch {
-            var target = chatId
-            try {
-                if (draft != null) {
-                    // The chat is still being made. If that fails, what was written goes back.
-                    target = try {
-                        draft.await()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        _state.update { it.copy(pending = files, returnedText = clean.ifEmpty { null }) }
-                        return@launch
-                    }
-                }
-                api.streamReply(target, OutgoingMessage(clean, files), thinking).collect { event ->
-                    when (event) {
-                        is StreamEvent.Text -> {
-                            reply.append(event.text)
-                            updateMessage(modelMessage.key) { it.copy(text = it.text + event.text) }
-                        }
-                        StreamEvent.Done -> Unit
-                        is StreamEvent.Error -> updateMessage(modelMessage.key) {
-                            it.copy(error = if (event.message.isBlank()) Notice.Generic else Notice.Server(event.message))
-                        }
-                    }
-                }
+            val saved = try {
+                api.chat(turn.chatId).messages
             } catch (e: CancellationException) {
-                throw e // the person pressed Stop; the server keeps what was written
+                giveUp(null) // the person pressed Stop
+                throw e
             } catch (e: Exception) {
-                updateMessage(modelMessage.key) { it.copy(error = e.toNotice()) }
-            } finally {
-                withContext(NonCancellable) {
-                    updateMessage(modelMessage.key) { it.copy(streaming = false) }
-                    if (generation == streamGeneration) _state.update { it.copy(sending = false) }
-                    // A reply means the server has the message, so the stored chat can take both.
-                    if (reply.isNotEmpty()) {
-                        val turn = listOf(
-                            StoredMessage("user", clean, files.map { it.mimeType }),
-                            StoredMessage("model", reply.toString(), emptyList()),
-                        )
-                        store.appendMessages(owner, target, turn)
-                    }
-                    refreshChats()
+                return@launch giveUp(e.toNotice())
+            }
+            if (generation != streamGeneration) return@launch
+
+            if (saved.holds(turn, previousReply)) {
+                _state.update {
+                    it.copy(
+                        messages = saved.toUi(shown = it.messages),
+                        sending = false,
+                        pending = it.pending - turn.files.toSet(),
+                    )
+                }
+                store.saveMessages(owner, turn.chatId, saved)
+                refreshChats()
+                return@launch
+            }
+
+            // A file taken out of the composer since the failure is not sent.
+            val files = turn.files.filter { it in _state.value.pending }
+            if (turn.text.isEmpty() && files.isEmpty()) return@launch giveUp(null)
+            val next = turn.copy(modelKey = nextKey++, files = files)
+            _state.update {
+                it.copy(
+                    messages = it.messages.map { m ->
+                        when (m.key) {
+                            next.userKey -> m.copy(attachments = files.map { file -> UiAttachment(file.name) })
+                            turn.modelKey -> UiMessage(next.modelKey, Role.Model, "", streaming = true)
+                            else -> m
+                        }
+                    },
+                    pending = it.pending - files.toSet(),
+                )
+            }
+            // The first message may have failed to name the chat too.
+            if (at == 0 && next.text.isNotEmpty() && _state.value.currentTitle == "New Chat") {
+                generateTitle(next.chatId, next.text)
+            }
+            deliver(next, draft = null, generation, owner)
+        }
+    }
+
+    /** Streams the answer to [turn] into its reply. [draft] is set while the chat is still being made. */
+    private suspend fun deliver(turn: Turn, draft: CompletableDeferred<String>?, generation: Int, owner: String) {
+        val reply = StringBuilder()
+        var target = turn.chatId
+        try {
+            if (draft != null) {
+                // The chat is still being made. If that fails, what was written goes back.
+                target = try {
+                    draft.await()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _state.update { it.copy(pending = turn.files, returnedText = turn.text.ifEmpty { null }) }
+                    return
                 }
             }
+            api.streamReply(target, OutgoingMessage(turn.text, turn.files), turn.thinking).collect { event ->
+                when (event) {
+                    is StreamEvent.Text -> {
+                        reply.append(event.text)
+                        updateMessage(turn.modelKey) { it.copy(text = it.text + event.text) }
+                    }
+                    StreamEvent.Done -> Unit
+                    is StreamEvent.Error -> {
+                        updateMessage(turn.modelKey) {
+                            it.copy(error = if (event.message.isBlank()) Notice.Generic else Notice.Server(event.message))
+                        }
+                        // "no_answer" comes after the server has saved the message: sending it again would double it.
+                        if (event.code != "no_answer") offerRetry(turn.copy(chatId = target))
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e // the person pressed Stop; the server keeps what was written
+        } catch (e: Exception) {
+            updateMessage(turn.modelKey) { it.copy(error = e.toNotice()) }
+            offerRetry(turn.copy(chatId = target))
+        } finally {
+            withContext(NonCancellable) {
+                updateMessage(turn.modelKey) { it.copy(streaming = false) }
+                if (generation == streamGeneration) _state.update { it.copy(sending = false) }
+                // A reply means the server has the message, so the stored chat can take both.
+                if (reply.isNotEmpty()) {
+                    val messages = listOf(
+                        StoredMessage("user", turn.text, turn.files.map { it.mimeType }),
+                        StoredMessage("model", reply.toString(), emptyList()),
+                    )
+                    store.appendMessages(owner, target, messages)
+                }
+                refreshChats()
+            }
         }
-        return true
+    }
+
+    /** Puts the files of a failed message back into the composer and offers to send it again. */
+    private fun offerRetry(turn: Turn) {
+        failed = turn
+        _state.update { s ->
+            s.copy(
+                pending = (turn.files + (s.pending - turn.files.toSet())).take(MAX_ATTACHMENTS),
+                messages = s.messages.map { if (it.key == turn.modelKey) it.copy(canRetry = true) else it },
+            )
+        }
     }
 
     fun stop() {
