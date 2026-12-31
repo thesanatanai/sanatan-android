@@ -11,3 +11,7 @@ captures/
 *.jks
 *.keystore
 keystore.properties
+
+# The reply page: installed packages and local builds.
+web/node_modules/
+web/dist/

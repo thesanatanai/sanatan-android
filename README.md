@@ -20,7 +20,7 @@
 
 ## Overview
 
-This is the native Android app for [Sanatan AI](https://github.com/thesanatanai/sanatanai), an AI assistant rooted in Sanatan wisdom. It is written in Kotlin with Jetpack Compose and is **not** a web view: it signs people in and streams chat replies by talking to the [Sanatan AI API](https://github.com/thesanatanai/sanatanai-api) directly, using the bearer-token mode that the API provides for apps.
+This is the native Android app for [Sanatan AI](https://github.com/thesanatanai/sanatanai), an AI assistant rooted in Sanatan wisdom. It is written in Kotlin with Jetpack Compose and is **not** a website in a web view (only the replies are drawn by a small bundled web page): it signs people in and streams chat replies by talking to the [Sanatan AI API](https://github.com/thesanatanai/sanatanai-api) directly, using the bearer-token mode that the API provides for apps.
 
 | | |
 | --- | --- |
@@ -28,7 +28,7 @@ This is the native Android app for [Sanatan AI](https://github.com/thesanatanai/
 | Min / target SDK | 26 (Android 8.0) / 36 |
 | UI | Jetpack Compose, Material 3, English and Hindi |
 | Network | OkHttp, with Server-Sent Events for streamed replies |
-| Build | Gradle (Kotlin DSL), AGP 8.11, Kotlin 2.2, JDK 17 |
+| Build | Gradle (Kotlin DSL), AGP 8.11, Kotlin 2.2, JDK 17, Node.js 22 (for the reply page) |
 
 ## Features
 
@@ -40,7 +40,7 @@ This is the native Android app for [Sanatan AI](https://github.com/thesanatanai/
 - **Export and import**: a chat's menu saves it, attachments included, as `<chat name>.sanatan` (zipped JSON), and *Import a chat* in the drawer adds such a file as a new chat. The same files work on the website.
 - **Offline reading**: chat titles, times and your basic profile are stored, so saved chats open read-only without a connection; sending is off until the server answers again.
 - **Local copy** of opened chats and of memories (SQLite). An opened chat appears at once and is then updated from the server; sending waits until that update succeeds. While connected, the first chat at launch comes from the server. Signing out wipes the copy.
-- **Rich replies**: Markdown (headings, lists, tables, quotes, code with a copy button), **Mermaid diagrams** drawn on the device (tap one to zoom), **maths** (inline and display), code with **syntax colouring**, and Sanatan AI's own blocks: shlokas (`<gita>`), canvases, timelines, badges, meters and tap-to-send follow-up buttons.
+- **Rich replies**, drawn by [Streamdown](https://streamdown.ai) as on the website: Markdown (headings, lists, tables, quotes, code with a copy button), **Mermaid diagrams** drawn on the device (tap one to zoom), **maths** (inline and display), code with **syntax colouring**, and Sanatan AI's own blocks: shlokas (`<gita>`), canvases, timelines, badges, meters and tap-to-send follow-up buttons.
 - **Settings**: name, language (saved on your account), theme, AI memories, update preferences, and sign out of this device or all devices, or delete the account (the last two ask you to verify with Google or a code emailed to you).
 - **Calendar and Gita**: two buttons at the bottom of the chat drawer open [Sanatan Calendar](https://calendar.shivam.click) and the [Bhagavad Gita viewer](https://shivamsharma999.github.io/gita) in the browser.
 - **Opens site links**: links to the chat page, `https://sanatan.shivam.click/app`, open this app, and `/app/{id}` opens that chat, see [Opening site links](#opening-site-links).
@@ -50,7 +50,7 @@ This is the native Android app for [Sanatan AI](https://github.com/thesanatanai/
 
 ## Getting started
 
-You need JDK 17 and Android Studio, or the Android SDK with platform 36.
+You need JDK 17, Node.js 22 or newer (Gradle runs `npm` to build the reply page in `web/`), and Android Studio or the Android SDK with platform 36.
 
 ```bash
 git clone https://github.com/thesanatanai/sanatan-android.git
@@ -64,7 +64,7 @@ A debug build talks to `http://10.0.2.2:8080` by default, which is an API runnin
 
 ### Tests
 
-The unit tests cover the parts that are easy to get subtly wrong: the Markdown and custom-tag parser (including half-written text while a reply is streaming), partial JSON, the SSE reader, history grouping, which GitHub releases the updater is willing to install and how versions are compared, and the session rules (single-flight token refresh, `refresh_race` handling, and never signing out on a network error).
+The unit tests cover the parts that are easy to get subtly wrong: the plain text of a reply that search and read aloud use, partial JSON, the SSE reader, history grouping, which GitHub releases the updater is willing to install and how versions are compared, and the session rules (single-flight token refresh, `refresh_race` handling, and never signing out on a network error).
 
 ### Checking it on a device
 
@@ -209,25 +209,27 @@ The API address, Google client ID and site URL are set in the **Build signed rel
 
 ```
 app/src/main/java/com/sanatanai/main/
-  core/    Markdown and custom-tag parser, partial JSON, SSE reader. Plain Kotlin, no Android classes.
+  core/    Plain text of replies, partial JSON, SSE reader. Plain Kotlin, no Android classes.
   data/    API client, session manager, encrypted token store, local chat database, preferences, in-app updater.
-  ui/      Compose screens: welcome, sign-in, chat, settings, update dialog, and the reply renderer.
+  ui/      Compose screens: welcome, sign-in, chat, settings, update dialog, and the reply's WebView.
+web/       The page that draws replies: React and Streamdown, built by Vite into the APK's assets.
 ```
 
-Keeping `core/` free of Android classes is what lets the parsers, the version comparison and the release-feed reader be tested on the JVM without a device.
+Keeping `core/` free of Android classes is what lets the SSE reader, the version comparison and the release-feed reader be tested on the JVM without a device.
 
 ## Design
 
 The interface is deliberately quiet: hairline borders, one radius scale, solid colours, and gradients only on the saffron-to-sindoor buttons, the send button, a faint wash on shloka cards, and the dawn-glow background.
 
 - **Type**: [Manrope](https://fonts.google.com/specimen/Manrope) for the interface, and The Seasons for the wordmark, greetings, page titles, headings in replies and shlokas. Both are bundled in `res/font`. When the app language is Hindi, the same roles switch to Noto Sans Devanagari (interface) and Noto Serif Devanagari (display), because Manrope and The Seasons have no Devanagari. Shlokas always use Noto Serif Devanagari.
-- **Mermaid**: `assets/mermaid/` holds Mermaid 11.4.1. Diagrams are drawn inside the reply, with a full-screen zoomable view. A diagram that fails to draw is shown as code.
+- **Replies**: each reply is one WebView (`ui/markdown/MarkdownView.kt`) showing the page built from `web/`. The page asks the app for the reply's Markdown, theme colours and labels through a JavaScript bridge (`web/src/bridge.ts`) and renders it with Streamdown, so parsing is not done in Kotlin. It can only load files from inside the app. To restyle replies, edit `web/src/style.css`; `npm run typecheck` in `web/` checks the page.
+- **Mermaid and maths**: diagrams are drawn inside the reply, with a full-screen zoomable view; one that fails to draw is shown as code. Maths is written `$...$` or `$$...$$` and drawn by KaTeX, as on the website.
+- **Shlokas and timelines** are plain HTML elements in the reply (`<gita>` with `<h1>`, `<h2>` and `<meaning>`; `<timeline>` of `<event>` with `<time>`, `<h2>` and `<p>`), so nothing is picked apart with patterns. `web/src/blocks.ts` is a copy of the website's `src/utils/blocks.ts`.
 
-- **Maths**: `$...$` and `\(...\)` are inline; `$$...$$`, `\[...\]` and bare `\begin{align}`-style environments are display formulas. A `$` is only a delimiter when it cannot be a price (`$5 and $10` stays text); `\$` is a literal dollar. Formulas are drawn by the bundled KaTeX 0.19.1 (the version the website uses) inside the reply's WebView.
-- **Replies**: each reply is one WebView (`ui/markdown/MarkdownView.kt`). `core/HtmlRenderer.kt` turns parsed blocks into escaped HTML and `assets/chat/` styles it, with KaTeX, Mermaid and highlight.js (all languages) loaded only when needed. To restyle replies, edit `assets/chat/message.css`.
+The page needs a recent Android System WebView (Chrome 111 or newer).
 
 ## License
 
 Released under the [MIT License](LICENSE). Copyright (c) 2026 Shivam Sharma.
 
-Bundled third-party components keep their own licences, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md): Mermaid, KaTeX and the Manrope and Noto fonts. Check the licence of The Seasons font before redistributing it.
+Bundled third-party components keep their own licences, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md): among them Streamdown, React, Mermaid, KaTeX, Shiki and the Manrope and Noto fonts. Check the licence of The Seasons font before redistributing it.

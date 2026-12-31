@@ -43,6 +43,14 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      # The app build also builds the reply page in web/.
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
         with:

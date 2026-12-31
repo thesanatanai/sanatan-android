@@ -14,7 +14,7 @@ class SpokenTextTest {
 
     @Test
     fun devanagariGetsTheHindiVoice() {
-        val chunks = spokenChunks("Krishna says:\n\n<gita>[Gita 2.47][कर्मण्येवाधिकारस्ते\\nमा फलेषु कदाचन][Act without attachment]</gita>")
+        val chunks = spokenChunks("Krishna says:\n\n<gita>\n<h1>Gita 2.47</h1>\n<h2>कर्मण्येवाधिकारस्ते\nमा फलेषु कदाचन</h2>\n<meaning>Act without attachment</meaning>\n</gita>")
         assertEquals(listOf(false, false, true, true, false), chunks.map { it.hindi })
     }
 

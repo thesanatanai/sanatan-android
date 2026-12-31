@@ -1,3 +1,4 @@
+import javax.inject.Inject
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -25,6 +26,59 @@ val keystorePath = config("ANDROID_KEYSTORE_PATH")
 // config() treats blank as "not set".)
 val selfUpdate = !config("SANATAN_SELF_UPDATE", "true").equals("false", ignoreCase = true)
 val updateRepo = if (selfUpdate) config("SANATAN_UPDATE_REPO", "thesanatanai/sanatan-android") else ""
+
+// Replies are drawn by a small web page, the project in web/. Gradle builds it into the app's assets, so
+// building the app needs Node.js 22 or newer.
+val webDir = rootProject.layout.projectDirectory.dir("web")
+val npmCommand = if (System.getProperty("os.name").startsWith("Windows")) "npm.cmd" else "npm"
+
+val installRenderer by tasks.registering(Exec::class) {
+    workingDir(webDir.asFile)
+    commandLine(npmCommand, "ci", "--no-audit", "--no-fund")
+    inputs.files(webDir.file("package.json"), webDir.file("package-lock.json"))
+    outputs.file(webDir.file("node_modules/.package-lock.json"))
+}
+
+abstract class BuildRenderer : DefaultTask() {
+    @get:Inject
+    abstract val execOperations: ExecOperations
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sources: ConfigurableFileCollection
+
+    @get:Internal
+    abstract val web: DirectoryProperty
+
+    @get:Input
+    abstract val npm: Property<String>
+
+    @get:OutputDirectory
+    abstract val assets: DirectoryProperty
+
+    @TaskAction
+    fun buildPage() {
+        val out = assets.get().dir("chat").asFile.absolutePath
+        execOperations.exec {
+            workingDir(web.get().asFile)
+            commandLine(npm.get(), "run", "build", "--", "--outDir", out, "--emptyOutDir")
+        }
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val name = variant.name.replaceFirstChar { it.uppercase() }
+        val renderer = tasks.register<BuildRenderer>("build${name}Renderer") {
+            dependsOn(installRenderer)
+            sources.from(webDir.dir("src"), webDir.file("index.html"), webDir.file("vite.config.ts"))
+            sources.from(webDir.file("package-lock.json"))
+            web.set(webDir)
+            npm.set(npmCommand)
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(renderer, BuildRenderer::assets)
+    }
+}
 
 android {
     namespace = "com.sanatanai.main"

@@ -28,16 +28,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -45,9 +42,6 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.sanatanai.main.R
-import com.sanatanai.main.core.HtmlLabels
-import com.sanatanai.main.core.HtmlRenderer
-import com.sanatanai.main.core.Markdown
 import com.sanatanai.main.ui.LocalStrings
 import com.sanatanai.main.ui.chat.MessageSearch
 import com.sanatanai.main.ui.common.copyToClipboard
@@ -63,10 +57,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.util.Locale
@@ -74,7 +64,9 @@ import kotlin.math.abs
 
 /** A made-up host: every request to it is answered from inside the app, and nothing else is loaded. */
 private const val HOST = "appassets.invalid"
-private const val PAGE = "https://$HOST/chat/message.html"
+private const val PAGE = "https://$HOST/chat/index.html"
+
+private val LINK_SCHEMES = setOf("http", "https", "mailto", "tel")
 
 /** Heights of replies already drawn, so one scrolled back into view does not make the list jump. */
 private val heights = LruCache<String, Int>(200)
@@ -90,7 +82,8 @@ private val FONTS = mapOf(
 )
 
 /**
- * Draws a whole reply in one WebView (assets/chat). [streaming] makes half-written Markdown look right while
+ * Draws a whole reply in one WebView. The page is built from web/ during the Gradle build: it gets the reply's
+ * Markdown as it is and renders it with Streamdown. [streaming] makes half-written Markdown look right while
  * the text is still arriving. [onChatButton] is called with the text of a tapped `<chat-btn>`. [search]
  * highlights matches and scrolls to the current one.
  */
@@ -111,53 +104,14 @@ fun MarkdownView(
     }
 
     val strings = LocalStrings.current
-    val colors = MaterialTheme.colorScheme
-    val body = MaterialTheme.typography.bodyLarge
-    val size = with(LocalDensity.current) { body.fontSize.toDp().value }
-    val dark = isDarkColors()
-    val card = cardColor()
-    val vars = mapOf(
-        "fg" to colors.onSurface.hex(),
-        "muted" to colors.onSurfaceVariant.hex(),
-        "primary" to colors.primary.hex(),
-        "variant" to colors.surfaceVariant.hex(),
-        "border" to colors.outlineVariant.hex(),
-        "card" to card.hex(),
-        "low" to colors.surfaceContainerLow.hex(),
-        "track" to colors.surfaceContainerHighest.hex(),
-        "error" to colors.error.hex(),
-        "success" to successColor().hex(),
-        "warning" to warningColor().hex(),
-        "size" to String.format(Locale.ROOT, "%.1fpx", size),
+    val size = with(LocalDensity.current) { MaterialTheme.typography.bodyLarge.fontSize.toDp().value }
+    val payload = pagePayload(
+        text,
+        streaming,
+        find = search?.query.orEmpty(),
+        current = search?.current ?: -1,
+        seq = if (search?.reveal == true) search.seq else 0,
     )
-    val mermaid = mapOf(
-        "background" to colors.background.hex(),
-        "primaryColor" to colors.primary.copy(alpha = 0.12f).compositeOver(colors.background).hex(),
-        "primaryTextColor" to colors.onSurface.hex(),
-        "primaryBorderColor" to colors.primary.hex(),
-        "lineColor" to colors.onSurfaceVariant.hex(),
-        "textColor" to colors.onSurface.hex(),
-        "tertiaryColor" to colors.surfaceContainerLow.hex(),
-    )
-    val deva = body.fontFamily == NotoSansDevanagari
-    val labels = HtmlLabels(strings.copy, strings.canvas, strings.diagram, strings.expand, strings.shareShloka)
-    // Parsing a long reply is too slow for the main thread, above all while it streams. Text that arrives
-    // while one page update is being built is skipped over, so only the newest text is built next.
-    val input by rememberUpdatedState(
-        PageInput(
-            text, streaming, vars, mermaid, labels, deva, dark, strings.diagramFailed,
-            find = search?.query.orEmpty(),
-            current = search?.current ?: -1,
-            seq = if (search?.reveal == true) search.seq else 0,
-        ),
-    )
-    val payload by produceState("") {
-        snapshotFlow { input }
-            .conflate()
-            .map { it.toJson() }
-            .flowOn(Dispatchers.Default)
-            .collect { value = it }
-    }
 
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
@@ -214,7 +168,7 @@ fun MarkdownView(
                 ChatWebView(viewContext, bridge, onLink = { openLink(it) }, onGone = { failed = true })
             },
             update = { view ->
-                if (payload.isNotEmpty() && view.bridge.payload != payload) {
+                if (view.bridge.payload != payload) {
                     view.bridge.payload = payload
                     // Does nothing until the page has loaded, and the page reads the latest payload when it does.
                     view.evaluateJavascript("window.update && window.update()", null)
@@ -230,36 +184,64 @@ fun MarkdownView(
     }
 
     expanded?.let { code ->
-        DiagramDialog(code, onDismiss = { expanded = null }, onFailed = { expanded = null })
+        DiagramDialog(code, onDismiss = { expanded = null })
     }
 }
 
-/** Everything the chat page draws from. */
-private data class PageInput(
-    val text: String,
-    val streaming: Boolean,
-    val vars: Map<String, String>,
-    val mermaid: Map<String, String>,
-    val labels: HtmlLabels,
-    val deva: Boolean,
-    val dark: Boolean,
-    val diagramFailed: String,
-    val find: String,
-    val current: Int,
+/** Everything the page draws from, as the JSON it reads through the bridge (web/src/bridge.ts). */
+@Composable
+internal fun pagePayload(
+    text: String,
+    streaming: Boolean,
+    find: String = "",
+    current: Int = -1,
     /** Changes when the current match should be scrolled to; 0 when it should not. */
-    val seq: Int,
-) {
-    fun toJson(): String = JSONObject()
-        .put("blocks", JSONArray(HtmlRenderer(labels).render(Markdown.parse(text, streaming))))
-        .put("vars", JSONObject(vars))
-        .put("mermaid", JSONObject(mermaid).put("darkMode", dark))
-        .put("dark", dark)
-        .put("deva", deva)
-        .put("diagramFailed", diagramFailed)
-        .put("find", find)
-        .put("current", current)
-        .put("seq", seq)
-        .toString()
+    seq: Int = 0,
+    zoom: Boolean = false,
+): String {
+    val strings = LocalStrings.current
+    val colors = MaterialTheme.colorScheme
+    val body = MaterialTheme.typography.bodyLarge
+    val size = with(LocalDensity.current) { body.fontSize.toDp().value }
+    val dark = isDarkColors()
+    val vars = mapOf(
+        "bg" to colors.background.hex(),
+        "fg" to colors.onSurface.hex(),
+        "muted" to colors.onSurfaceVariant.hex(),
+        "primary" to colors.primary.hex(),
+        "variant" to colors.surfaceVariant.hex(),
+        "border" to colors.outlineVariant.hex(),
+        "card" to cardColor().hex(),
+        "low" to colors.surfaceContainerLow.hex(),
+        "track" to colors.surfaceContainerHighest.hex(),
+        "error" to colors.error.hex(),
+        "success" to successColor().hex(),
+        "warning" to warningColor().hex(),
+        "size" to String.format(Locale.ROOT, "%.1fpx", size),
+    )
+    val labels = mapOf(
+        "copy" to strings.copy,
+        "canvas" to strings.canvas,
+        "diagram" to strings.diagram,
+        "expand" to strings.expand,
+        "share" to strings.shareShloka,
+        "diagramFailed" to strings.diagramFailed,
+    )
+    val deva = body.fontFamily == NotoSansDevanagari
+    return remember(text, streaming, vars, labels, deva, dark, find, current, seq, zoom) {
+        JSONObject()
+            .put("text", text)
+            .put("streaming", streaming)
+            .put("vars", JSONObject(vars))
+            .put("labels", JSONObject(labels))
+            .put("deva", deva)
+            .put("dark", dark)
+            .put("find", find)
+            .put("current", current)
+            .put("seq", seq)
+            .put("zoom", zoom)
+            .toString()
+    }
 }
 
 private fun Color.hex() = String.format(Locale.ROOT, "#%06X", toArgb() and 0xFFFFFF)
@@ -306,12 +288,14 @@ internal class ChatBridge(
     fun found(seq: Int, top: Double) { main.post { onFound(seq, top.toFloat()) } }
 }
 
+/** [zoomable] is for the full-screen view, which scrolls and can be pinched. */
 @SuppressLint("SetJavaScriptEnabled", "ViewConstructor")
-private class ChatWebView(
+internal class ChatWebView(
     context: Context,
     val bridge: ChatBridge,
     onLink: (String) -> Unit,
     onGone: () -> Unit,
+    zoomable: Boolean = false,
 ) : WebView(context) {
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private var downX = 0f
@@ -319,7 +303,7 @@ private class ChatWebView(
 
     init {
         setBackgroundColor(AndroidColor.TRANSPARENT)
-        isVerticalScrollBarEnabled = false
+        isVerticalScrollBarEnabled = zoomable
         isHorizontalScrollBarEnabled = false
         overScrollMode = View.OVER_SCROLL_NEVER
         with(settings) {
@@ -328,6 +312,9 @@ private class ChatWebView(
             allowContentAccess = false
             domStorageEnabled = false
             textZoom = 100
+            setSupportZoom(zoomable)
+            builtInZoomControls = zoomable
+            displayZoomControls = false
         }
         webViewClient = ChatClient(context.applicationContext, onLink, onGone)
         addJavascriptInterface(bridge, "Bridge")
@@ -360,8 +347,9 @@ private class ChatClient(
 ) : WebViewClient() {
 
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-        // Only a tapped link leaves the page. The app opens it; the WebView never navigates.
-        if (request.hasGesture()) onLink(request.url.toString())
+        // Only a tapped link leaves the page. The app opens it; the WebView never navigates. Replies are
+        // model output, so other schemes (intent:, file:, ...) go nowhere.
+        if (request.hasGesture() && request.url.scheme?.lowercase() in LINK_SCHEMES) onLink(request.url.toString())
         return true
     }
 
@@ -387,6 +375,7 @@ private class ChatClient(
             "css" -> "text/css"
             "js" -> "application/javascript"
             "woff2" -> "font/woff2"
+            "woff" -> "font/woff"
             else -> "font/ttf"
         }
         return WebResourceResponse(type, "utf-8", stream)

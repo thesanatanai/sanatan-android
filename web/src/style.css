@@ -1,0 +1,87 @@
+@import "tailwindcss";
+@source "../node_modules/streamdown/dist/*.js";
+@source "../node_modules/@streamdown/code/dist/*.js";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* The names Streamdown's classes use, filled with the app's colours (see src/main.tsx). */
+@theme inline {
+  --color-background: var(--bg);
+  --color-foreground: var(--fg);
+  --color-muted: var(--variant);
+  --color-muted-foreground: var(--muted-text);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--bg);
+  --color-border: var(--border);
+  --color-card: var(--card);
+  --color-sidebar: var(--low);
+}
+
+/* The app serves its own fonts under /font/. */
+@font-face { font-family: Manrope; src: url("/font/manrope_regular"); font-weight: 400; }
+@font-face { font-family: Manrope; src: url("/font/manrope_semibold"); font-weight: 600; }
+@font-face { font-family: Manrope; src: url("/font/manrope_bold"); font-weight: 700; }
+@font-face { font-family: Seasons; src: url("/font/the_seasons_regular"); }
+@font-face { font-family: NotoSans; src: url("/font/noto_sans_devanagari_regular"); font-weight: 400; }
+@font-face { font-family: NotoSans; src: url("/font/noto_sans_devanagari_bold"); font-weight: 600 700; }
+@font-face { font-family: NotoSerif; src: url("/font/noto_serif_devanagari_regular"); }
+
+:root { --ui: Manrope, NotoSans, sans-serif; --display: Seasons, NotoSerif, serif; --radius: 0.75rem; --muted-text: var(--muted); }
+:root.deva { --ui: NotoSans, sans-serif; --display: NotoSerif, serif; }
+html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+html.zoom, html.zoom body { overflow: auto; }
+body { color: var(--fg); font: var(--size) / 1.6 var(--ui); overflow-wrap: anywhere; -webkit-tap-highlight-color: transparent; }
+#root { display: flow-root; }
+
+/* Unlayered, so these win over Tailwind's classes. */
+h1, h2 { font-family: var(--display); }
+a { color: var(--primary); }
+ul { list-style: disc; padding-left: 1.4em; }
+ol:not(.timeline) { list-style: decimal; padding-left: 1.6em; }
+/* The page is as tall as the reply; skipping off-screen code would report the wrong height. */
+[data-streamdown="code-block"] { content-visibility: visible !important; }
+
+button { font: inherit; cursor: pointer; }
+.actions button, .canvas-head button, .diagram-head button { padding: 8px 10px; font-size: 0.85em; color: var(--primary); }
+
+.gita, .canvas, .diagram, .timeline li { background: var(--card); border: 1px solid var(--border); border-radius: 14px; margin: 12px 0; }
+.gita { text-align: center; padding: 20px; background: linear-gradient(color-mix(in srgb, var(--primary) 8%, var(--card)), var(--card)); }
+.om { color: var(--primary); font-size: 2.2em; }
+.gita h1 { font-size: 1.1em; color: var(--primary); margin: 4px 0 12px; }
+.gita h2 { font-family: NotoSerif, serif; font-size: 1.3em; line-height: 1.8; white-space: pre-line; margin: 0; }
+.gita meaning { display: block; white-space: pre-line; margin-top: 14px; color: var(--muted); }
+.actions { display: flex; justify-content: center; gap: 4px; margin-top: 8px; }
+
+.canvas-head, .diagram-head { display: flex; align-items: center; padding: 0 6px 0 14px; background: var(--low); color: var(--muted); font-size: 0.85em; border-radius: 14px 14px 0 0; }
+.canvas-head span, .diagram-head span { flex: 1; }
+.canvas-body { padding: 16px; }
+.canvas-body > :first-child { margin-top: 0; }
+.diagram-area { padding: 12px; }
+.diagram-area svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.diagram pre { overflow-x: auto; padding: 12px; font-size: 13px; }
+.zoom .diagram { border: 0; background: transparent; margin: 0; }
+.note { padding: 12px; color: var(--muted); font-size: 0.85em; }
+
+.timeline { list-style: none; padding: 0; margin: 12px 0; }
+.timeline li { position: relative; margin: 0 0 10px 28px; padding: 14px; }
+.timeline li::before { content: ""; position: absolute; left: -19px; top: 0; bottom: -11px; width: 2px; background: var(--border); }
+.timeline li::after { content: ""; position: absolute; left: -23px; top: 18px; width: 10px; height: 10px; border-radius: 50%; background: var(--primary); }
+.timeline li:first-of-type::before { top: 23px; }
+.timeline li:last-of-type::before { bottom: auto; height: 23px; }
+.timeline li:only-of-type::before { display: none; }
+.timeline time { display: block; color: var(--primary); font-weight: 600; font-size: 0.9em; }
+.timeline h2 { font-family: var(--ui); font-size: 1em; font-weight: 600; margin: 0; }
+.timeline p { margin: 4px 0 0; }
+
+.chat-btn { border: 1px solid var(--primary); border-radius: 99px; padding: 7px 16px; margin: 0 4px 4px 0; font-size: 0.9em; font-weight: 600; line-height: 1.4; text-align: left; }
+.chat-btn:active { transform: scale(0.96); background: var(--variant); }
+badge { display: inline-block; border: 1px solid; border-radius: 99px; padding: 2px 12px; font-size: 0.8em; color: var(--success); }
+badge[type="error"] { color: var(--error); }
+badge[type="neutral"] { color: var(--primary); }
+.meter { display: inline-block; width: min(320px, 100%); height: 8px; border-radius: 99px; background: var(--track); overflow: hidden; vertical-align: middle; }
+.meter span { display: block; height: 100%; background: currentColor; }
+.meter.good { color: var(--success); }
+.meter.warning { color: var(--warning); }
+.meter.bad { color: var(--error); }
+
+::highlight(find) { background-color: rgba(255, 196, 0, 0.35); }
+::highlight(find-current) { background-color: #ff9800; color: #000; }

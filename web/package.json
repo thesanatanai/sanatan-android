@@ -1,0 +1,27 @@
+{
+  "name": "sanatan-reply-page",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@streamdown/code": "^2.0.0",
+    "@streamdown/math": "^1.1.0",
+    "katex": "^0.19.4",
+    "mermaid": "^12.4.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "streamdown": "^2.7.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^6",
+    "tailwindcss": "^4",
+    "typescript": "^5.9.3",
+    "vite": "^8"
+  }
+}

@@ -29,7 +29,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.ImeAction
-import com.sanatanai.main.core.Markdown
 import com.sanatanai.main.core.matchStarts
 import com.sanatanai.main.core.searchSegments
 import com.sanatanai.main.ui.LocalStrings
@@ -79,7 +78,7 @@ class ChatSearchState {
         if (message.role == Role.User) {
             listOf(message.text)
         } else {
-            segments.getOrPut(message.text) { searchSegments(Markdown.parse(message.text, false)) }
+            segments.getOrPut(message.text) { searchSegments(message.text) }
         }
 
     val total: Int get() = hits.size
