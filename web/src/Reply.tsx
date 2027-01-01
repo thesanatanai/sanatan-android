@@ -4,6 +4,7 @@ import { createContext, type ReactNode, useContext, useEffect, useState } from "
 import { type Components, type CustomRendererProps, Streamdown } from "streamdown";
 import { isolateBlocks } from "./blocks";
 import type { Payload } from "./bridge";
+import { cardImage } from "./capture";
 
 const code = createCodePlugin();
 const math = createMathPlugin({ singleDollarTextMath: true });
@@ -16,7 +17,13 @@ type Children = Readonly<{ children?: ReactNode }>;
 const part = (button: Element, tag: string) => button.closest(".gita")?.querySelector(tag)?.textContent?.trim() ?? "";
 
 function Gita({ children }: Children) {
-  const { labels } = useContext(Data);
+  const { labels, vars } = useContext(Data);
+  /** An empty picture tells the app that it could not be made. */
+  const share = (card: HTMLElement) =>
+    cardImage(card, vars.bg).then(
+      (png) => window.Bridge.share(png),
+      () => window.Bridge.share(""),
+    );
   return (
     <div className="gita">
       <div className="om" aria-hidden="true">ॐ</div>
@@ -30,7 +37,7 @@ function Gita({ children }: Children) {
         </button>
         <button
           type="button"
-          onClick={(e) => window.Bridge.share(part(e.currentTarget, "h1"), part(e.currentTarget, "h2"), part(e.currentTarget, "meaning"))}
+          onClick={(e) => share(e.currentTarget.closest<HTMLElement>(".gita")!)}
         >
           {labels.share}
         </button>

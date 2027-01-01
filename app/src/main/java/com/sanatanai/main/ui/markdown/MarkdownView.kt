@@ -121,10 +121,10 @@ fun MarkdownView(
     val copy by rememberUpdatedState<(String) -> Unit>({ context.copyToClipboard(it, strings.copied) })
 
     val scope = rememberCoroutineScope()
-    val share by rememberUpdatedState<(String, String, String) -> Unit>({ heading, shloka, meaning ->
+    val share by rememberUpdatedState<(String) -> Unit>({ png ->
         scope.launch {
             try {
-                val uri = withContext(Dispatchers.IO) { shlokaImage(context, heading, shloka, meaning) }
+                val uri = withContext(Dispatchers.IO) { shlokaImage(context, png) }
                 shareImage(context, uri, strings.shareShloka)
             } catch (e: CancellationException) {
                 throw e
@@ -162,7 +162,7 @@ fun MarkdownView(
                     onCopy = { copy(it) },
                     onExpand = { expanded = it },
                     onFound = { seq, top -> found = seq to top },
-                    onShare = { heading, shloka, meaning -> share(heading, shloka, meaning) },
+                    onShare = { share(it) },
                 )
                 bridge.payload = payload
                 ChatWebView(viewContext, bridge, onLink = { openLink(it) }, onGone = { failed = true })
@@ -253,7 +253,7 @@ internal class ChatBridge(
     private val onCopy: (String) -> Unit,
     private val onExpand: (String) -> Unit,
     private val onFound: (Int, Float) -> Unit,
-    private val onShare: (String, String, String) -> Unit,
+    private val onShare: (String) -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
 
@@ -276,7 +276,7 @@ internal class ChatBridge(
     fun copy(text: String) { main.post { onCopy(text) } }
 
     @JavascriptInterface
-    fun share(heading: String, shloka: String, meaning: String) { main.post { onShare(heading, shloka, meaning) } }
+    fun share(png: String) { main.post { onShare(png) } }
 
     @JavascriptInterface
     fun expand(code: String) { main.post { onExpand(code) } }

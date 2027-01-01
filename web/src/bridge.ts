@@ -23,7 +23,8 @@ declare global {
       height(value: number): void;
       chat(text: string): void;
       copy(text: string): void;
-      share(heading: string, shloka: string, meaning: string): void;
+      /** A shloka card as a PNG `data:` URL, or an empty string if it could not be drawn. */
+      share(png: string): void;
       expand(code: string): void;
       sideScroll(value: boolean): void;
       found(seq: number, top: number): void;

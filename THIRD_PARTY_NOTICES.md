@@ -3,7 +3,7 @@
 | Component | Where | Licence |
 | --- | --- | --- |
 | Streamdown, `@streamdown/code`, `@streamdown/math` | npm, bundled from `web/` | Apache 2.0 |
-| React, Mermaid, Shiki, Tailwind CSS | npm, bundled from `web/` | MIT |
+| React, Mermaid, Shiki, Tailwind CSS, html-to-image | npm, bundled from `web/` | MIT |
 | KaTeX (with its fonts) | npm, bundled from `web/` | MIT; its fonts are under the SIL Open Font License 1.1 |
 | Manrope | `app/src/main/res/font/manrope_*.ttf` | SIL Open Font License 1.1 |
 | The Seasons | `app/src/main/res/font/the_seasons_*.ttf` | Copied from the `the-seasons` folder of thesanatanai/sanatanai; check the font's own licence before redistributing |

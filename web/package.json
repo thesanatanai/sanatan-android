@@ -9,6 +9,7 @@
   "dependencies": {
     "@streamdown/code": "^2.0.0",
     "@streamdown/math": "^1.1.0",
+    "html-to-image": "^1.11.13",
     "katex": "^0.19.4",
     "mermaid": "^12.4.1",
     "react": "^19.3.1",

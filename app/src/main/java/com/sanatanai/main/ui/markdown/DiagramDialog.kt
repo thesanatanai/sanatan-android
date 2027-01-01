@@ -44,7 +44,7 @@ internal fun DiagramDialog(code: String, onDismiss: () -> Unit) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 AndroidView(
                     factory = { context ->
-                        val bridge = ChatBridge({}, {}, {}, {}, { _, _ -> }, { _, _, _ -> })
+                        val bridge = ChatBridge({}, {}, {}, {}, { _, _ -> }, {})
                         bridge.payload = payload
                         ChatWebView(context, bridge, onLink = {}, onGone = onDismiss, zoomable = true)
                     },
