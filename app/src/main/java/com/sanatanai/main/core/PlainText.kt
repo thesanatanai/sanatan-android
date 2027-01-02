@@ -93,5 +93,5 @@ private fun withoutMath(line: String): String {
 }
 
 /** Drops the Markdown marks around words. */
-fun stripMarks(text: String): String =
+private fun stripMarks(text: String): String =
     text.replace("__", "").replace("~~", "").replace("*", "").replace("`", "")
